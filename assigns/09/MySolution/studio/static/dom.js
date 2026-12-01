@@ -28,6 +28,27 @@ export function showMessage(el, text, tone = "ok") {
   el.hidden = false;
 }
 
+// Make form fields read-only while `work` runs. Use it around any request
+// whose response is written back into those fields. Otherwise, text typed
+// while the request is in flight would be silently replaced by the response.
+export async function lockWhile(elements, work) {
+  const saved = elements.map((el) => [el, el.readOnly, el.disabled]);
+  for (const el of elements) {
+    if (el.tagName === "SELECT") el.disabled = true; // selects ignore readOnly
+    else el.readOnly = true;
+    el.setAttribute("aria-busy", "true");
+  }
+  try {
+    return await work();
+  } finally {
+    for (const [el, readOnly, disabled] of saved) {
+      el.readOnly = readOnly;
+      el.disabled = disabled;
+      el.removeAttribute("aria-busy");
+    }
+  }
+}
+
 export function formatTime(iso) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();

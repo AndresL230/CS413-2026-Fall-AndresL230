@@ -1,7 +1,7 @@
 // Programs tab: list, create, open, edit, save, delete, run.
 // Talks to the database only through the storage adapter.
 
-import { $, h, showMessage, formatTime } from "./dom.js";
+import { $, h, showMessage, formatTime, lockWhile } from "./dom.js";
 import { describeOutcome } from "./testing.js";
 
 const EMPTY = { name: "", source: "", description: "" };
@@ -47,6 +47,11 @@ export class ProgramsView {
     const base = this.open.base;
     return now.name !== base.name || now.source !== base.source ||
       now.description !== base.description;
+  }
+
+  // The response of these requests replaces the editor fields (see lockWhile).
+  locked(work) {
+    return lockWhile(Object.values(this.f), work);
   }
 
   confirmDiscard() {
@@ -103,7 +108,7 @@ export class ProgramsView {
     if (this.open?.id === id) return;
     if (!this.confirmDiscard()) return;
     try {
-      this.load(await this.storage.getProgram(id));
+      this.load(await this.locked(() => this.storage.getProgram(id)));
       showMessage($("program-message"), "");
     } catch (err) {
       if (err.kind === "not_found") {
@@ -120,9 +125,9 @@ export class ProgramsView {
     if (!this.open) return;
     const fields = this.fields();
     try {
-      const saved = this.open.id === null
-        ? await this.storage.createProgram(fields)
-        : await this.storage.saveProgram(this.open.id, this.open.revision, fields);
+      const saved = await this.locked(() => this.open.id === null
+        ? this.storage.createProgram(fields)
+        : this.storage.saveProgram(this.open.id, this.open.revision, fields));
       this.load(saved);
       showMessage($("program-message"), `Saved as revision ${saved.revision}.`);
       await this.refresh();
@@ -157,7 +162,7 @@ export class ProgramsView {
     if (!this.open || this.open.id === null) return;
     if (!force && !this.confirmDiscard()) return;
     try {
-      this.load(await this.storage.getProgram(this.open.id));
+      this.load(await this.locked(() => this.storage.getProgram(this.open.id)));
       showMessage($("program-message"), `Loaded the server copy (revision ${this.open.revision}).`, "info");
       await this.refresh();
     } catch (err) {

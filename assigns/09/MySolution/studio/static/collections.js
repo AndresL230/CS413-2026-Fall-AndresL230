@@ -2,7 +2,7 @@
 // and run every case against LAMBDA3. Database access only through the
 // storage adapter, LAMBDA3 only through the LAMBDA3 adapter.
 
-import { $, h, showMessage, formatTime } from "./dom.js";
+import { $, h, showMessage, formatTime, lockWhile } from "./dom.js";
 import { describeExpected, freshness, runCases, summarize } from "./testing.js";
 
 const EMPTY_CASE = { name: "", source: "", kind: "value", value: "", description: "" };
@@ -147,7 +147,7 @@ export class CollectionsView {
     if (this.current?.id === id) return;
     if (!this.confirmDiscard()) return;
     try {
-      this.setCurrent(await this.storage.getCollection(id));
+      this.setCurrent(await this.locked(() => this.storage.getCollection(id)));
       showMessage($("collection-message"), "");
     } catch (err) {
       if (err.kind === "not_found") {
@@ -164,7 +164,7 @@ export class CollectionsView {
     if (!this.current) return;
     if (!force && !this.confirmDiscard()) return;
     try {
-      this.setCurrent(await this.storage.getCollection(this.current.id));
+      this.setCurrent(await this.locked(() => this.storage.getCollection(this.current.id)));
       showMessage($("collection-message"),
         `Reloaded from the service (revision ${this.current.revision}).`, "info");
       await this.refresh();
@@ -176,12 +176,17 @@ export class CollectionsView {
 
   // ------------------------------------------------------------- mutations
 
+  // The response of these requests replaces the form fields (see lockWhile).
+  locked(work) {
+    return lockWhile([...Object.values(this.meta), ...Object.values(this.cf)], work);
+  }
+
   // Runs one collection mutation and handles the shared error cases.
   // For a case operation, a 404 can mean the case or the whole collection is
   // gone; ask the service which one instead of reading the error message.
   async mutate(action, fn, { onSuccess, caseOp = false } = {}) {
     try {
-      const updated = await fn(this.current.id, this.current.revision);
+      const updated = await this.locked(() => fn(this.current.id, this.current.revision));
       onSuccess?.(updated);
       return true;
     } catch (err) {

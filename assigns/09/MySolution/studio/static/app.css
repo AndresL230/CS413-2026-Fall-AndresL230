@@ -240,3 +240,6 @@ table.cases { width: 100%; border-collapse: collapse; }
 .results .head-line { display: flex; gap: var(--s1); align-items: baseline; flex-wrap: wrap; }
 .results .stale { color: var(--warn); font-size: var(--fs-sm); }
 .results details summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); }
+
+/* Fields locked while a request that will refill them is in flight (dom.js lockWhile). */
+[aria-busy="true"] { opacity: 0.6; cursor: progress; }
