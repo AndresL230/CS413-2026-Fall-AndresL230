@@ -125,13 +125,25 @@ cd assigns/09/MySolution
 ```
 
 Expected: **263 passed**. `test_01` to `test_08` (257 tests) call the
-database service through the Flask HTTP test client. `test_09` (6 tests)
-starts LAMBDA3, the database service and the studio server as real
-processes on free ports, so it does not conflict with services you already
-have running. It then runs `tests/studio_demo.mjs` with Node, which uses the
-studio's own adapter and runner modules. `test_09` is skipped, with the
-reason shown, if `node` is not on `PATH` or Assign07 is not at
-`../../07/MySolution`. Set `LAMBDA3_DIR` to use another location.
+database service through the Flask HTTP test client and need only the
+Python packages.
+
+`test_09` (6 tests, the studio integration demo) has two extra
+requirements:
+
+- **Node.js 18 or later** on `PATH` (tested on 22.23.5). Node 18 is the
+  first version with a built-in `fetch`, which the studio's adapters use.
+  No npm packages are needed.
+- **The Assign07 LAMBDA3 service** at `../../07/MySolution`, relative to
+  this folder. Set `LAMBDA3_DIR` to use another location.
+
+`test_09` starts LAMBDA3, the database service and the studio server as
+real processes on free ports, so it does not conflict with services you
+already have running. It then runs `tests/studio_demo.mjs` with Node, which
+uses the studio's own adapter and runner modules. If Node is missing or too
+old, or Assign07 is not found, those 6 tests are **skipped** and the reason
+is shown with `pytest -rs`. The rest of the suite still runs
+(`257 passed, 6 skipped`).
 
 ## Starting the services
 
@@ -139,7 +151,7 @@ Use three terminals, all from the repository root:
 
 ```bash
 # 1. LAMBDA3 service (Assign07)         -> http://127.0.0.1:8000/rpc
-cd assigns/07/MySolution && ../../09/MySolution/.venv/bin/python server.py
+assigns/09/MySolution/.venv/bin/python assigns/07/MySolution/server.py
 
 # 2. database service (this assignment) -> http://127.0.0.1:8001/api/v1
 cd assigns/09/MySolution && .venv/bin/python server.py
@@ -148,7 +160,9 @@ cd assigns/09/MySolution && .venv/bin/python server.py
 cd assigns/09/MySolution && .venv/bin/python studio_server.py
 ```
 
-Then open **<http://127.0.0.1:8002/>**.
+Then open **<http://127.0.0.1:8002/>**. Start LAMBDA3 from the repository
+root as shown. Running the venv's Python through a `../..` path from inside
+`assigns/07` still works, but prints harmless `sys.prefix` warnings.
 
 | URL | What |
 | --- | --- |

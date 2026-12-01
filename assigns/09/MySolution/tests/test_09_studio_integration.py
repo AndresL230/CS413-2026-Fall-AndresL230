@@ -14,7 +14,7 @@ runs the collection through LAMBDA3, and prints a JSON report checked here.
 
 Needs Node 18+ on PATH and Assign07 at ../../07/MySolution (or the path in
 the LAMBDA3_DIR environment variable). The test is skipped, with the reason,
-if either is missing.
+if either is missing or Node is too old.
 """
 
 import json
@@ -34,9 +34,21 @@ HERE = Path(__file__).resolve().parent
 SOLUTION = HERE.parent
 LAMBDA3_DIR = Path(os.environ.get("LAMBDA3_DIR", SOLUTION.parent.parent / "07" / "MySolution")).resolve()
 NODE = shutil.which("node")
+MIN_NODE = 18  # first version with a built-in fetch, which the studio adapters use
+
+
+def node_major():
+    try:
+        out = subprocess.run([NODE, "--version"], capture_output=True, text=True, timeout=10).stdout
+        return int(out.strip().lstrip("v").split(".")[0])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
 
 pytestmark = [
     pytest.mark.skipif(NODE is None, reason="Node.js is needed to run the studio's JavaScript modules"),
+    pytest.mark.skipif(NODE is not None and node_major() < MIN_NODE,
+                       reason=f"Node.js {MIN_NODE} or later is needed (built-in fetch)"),
     pytest.mark.skipif(not (LAMBDA3_DIR / "lambda_rpc").is_dir(),
                        reason=f"LAMBDA3 service (Assign07) not found at {LAMBDA3_DIR}"),
 ]
