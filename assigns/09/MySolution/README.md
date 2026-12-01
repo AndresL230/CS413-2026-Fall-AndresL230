@@ -21,7 +21,7 @@ maps each required behavior to test names and records the observed results.
 
 | Component | Version |
 | --- | --- |
-| Python | 3.12 or later required (developed on 3.14.10, tests also run on 3.13.18) |
+| Python | 3.12 or later required (developed on 3.14.10; full suite also passes on 3.13.18 and 3.12.16) |
 | Flask | 3.1.3 |
 | Werkzeug | 3.1.9 |
 | pytest | 9.2.0 |
@@ -102,7 +102,8 @@ MySolution/
     programs.js          Programs tab
     collections.js       Collections tab and test runs
     dom.js, main.js      DOM helpers, wiring, service-status checks
-  tests/                 pytest suite (test_01 .. test_09) + studio_demo.mjs
+  tests/                 pytest suite (test_01 .. test_09), studio_demo.mjs (used by test_09),
+                         studio_walkthrough.py (manual browser check of the 5 studio flows)
   API.md, openapi.yaml   contract
 ```
 
@@ -144,6 +145,24 @@ uses the studio's own adapter and runner modules. If Node is missing or too
 old, or Assign07 is not found, those 6 tests are **skipped** and the reason
 is shown with `pytest -rs`. The rest of the suite still runs
 (`257 passed, 6 skipped`).
+
+### Manual browser walkthrough (optional)
+
+`tests/studio_walkthrough.py` checks the five studio flows (programs,
+stale-revision conflict, collections, running against LAMBDA3, unsaved
+edits and a stopped service) by driving the real page in headless
+Chromium. It is not part of pytest. It needs Playwright, which is not in
+`requirements.txt`, and the three services running (next section). It
+stops and restarts LAMBDA3 and the database during the outage checks, so
+start with a fresh database:
+
+```bash
+.venv/bin/pip install playwright
+.venv/bin/python -m playwright install chromium
+.venv/bin/python tests/studio_walkthrough.py
+```
+
+Details and the last observed result are in [`TESTING.md`](TESTING.md).
 
 ## Starting the services
 

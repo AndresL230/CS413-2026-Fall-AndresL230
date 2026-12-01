@@ -12,6 +12,16 @@ Run from `assigns/09/MySolution/`:
 | --- | --- |
 | Python 3.14.10, pytest 9.2.0, Node 22.23.5 | **263 passed in 2.41 s** |
 | Python 3.13.18, pytest 9.2.0, Node 22.23.5 | **263 passed in 1.82 s** |
+| Python 3.12.16 (spec minimum), pytest 9.2.0, Node 22.23.5 | **263 passed in 3.00 s** |
+
+The 3.12 run used uv, with no project venv:
+
+```sh
+uv run --python 3.12 --no-project --with-requirements requirements.txt python -m pytest -q
+```
+
+`test_09` starts its three services with the same interpreter, so on that
+run LAMBDA3 and the studio server also ran on 3.12.
 
 | File | Spec item (Task 4) | Test functions | Test runs (with parameters) |
 | --- | --- | ---: | ---: |
@@ -162,11 +172,21 @@ it afterwards. See "Checking that the tests can fail" below for why.
 
 ## Studio workflows (manual walkthrough)
 
-The five studio flows (spec "LAMBDA-studio integration") were checked in
-headless Chromium (Playwright 1.65), driving the real page at
-`http://127.0.0.1:8002/` with all three services running. The script was a
-scratch tool and is not part of the submission. On 2026-11-30 the final run
-had **0 failed checks**:
+The five studio flows (spec "LAMBDA-studio integration") are checked by
+`tests/studio_walkthrough.py`. It drives the real page at
+`http://127.0.0.1:8002/` in headless Chromium (Playwright 1.65), with all
+three services running. It is a **manual script, not part of pytest**,
+because it needs Playwright and a browser, and it stops and restarts
+LAMBDA3 and the database for the outage checks. Run it like this:
+
+```sh
+.venv/bin/pip install playwright
+.venv/bin/python -m playwright install chromium
+# start LAMBDA3, a fresh database service and the studio server (README), then:
+.venv/bin/python tests/studio_walkthrough.py     # prints ok/FAIL per check; exit 1 on any failure
+```
+
+On 2026-11-30 the final run had **0 failed checks**:
 
 | Flow | What was checked | Observed |
 | --- | --- | --- |
