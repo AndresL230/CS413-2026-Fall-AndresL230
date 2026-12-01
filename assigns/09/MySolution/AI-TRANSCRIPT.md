@@ -12,7 +12,8 @@ decisions I made, what the AI got wrong, and how the work was checked.
 | --- | --- |
 | Claude Code (Opus 5.5) | Reading the spec, Assign07 and Assign08; writing `API.md`, `openapi.yaml`, the database service, the studio client and studio server, all tests, and the docs; running hand tests, the test suite, deliberately broken versions and the studio walkthrough; git |
 | Claude chat | Writing each prompt with me, and reviewing Claude Code's output before I moved on to the next step |
-| Playwright + headless Chromium (driven by Claude Code) | Walking through the five studio flows on the real page against the three running services (a scratch script, not submitted) |
+| Playwright + headless Chromium (driven by Claude Code) | Walking through the five studio flows on the real page against the three running services (`tests/studio_walkthrough.py`, a manual script outside pytest) |
+| Claude in Chrome | My own final check: clicking through all five studio flows in a real browser |
 
 No other AI tools were used. The Assign07 LAMBDA3 service was not modified.
 
@@ -194,6 +195,78 @@ Commit and push after each step.
   interface and a button label) were checked against the code and
   corrected.
 
+### Prompt 6: final pass from a fresh clone
+
+**Prompt (summary):** One last pass before the deadline. Clone fresh into
+`/tmp` and follow the README exactly, from setup through tests and starting
+all three services, and fix anything that doesn't match. Make sure the README
+says test_09 needs Node (and which version) and the Assign07 service, and
+that test_09 skips with a clear reason instead of failing when either is
+missing. Check the memory-only banner and the unsaved-edits marker in the
+studio.
+
+**Who did what:**
+
+- **Fresh clone:** setup and tests worked as written (263 passed). All three
+  services started and answered through the studio. **One README mismatch:**
+  the LAMBDA3 start command reached the venv through a `../..` path, which
+  printed two `RuntimeWarning: Unexpected value in sys.prefix` lines. It
+  still ran, but looked broken. The README now starts LAMBDA3 from the
+  repository root, which was re-checked and gives no warnings.
+- **Node skip fix:** Claude tested the skip cases instead of assuming them.
+  - Missing Assign07 and missing `node` already skipped with a reason
+    (257 passed, 6 skipped).
+  - A Node older than 18, faked as v16, would have **failed**, because it
+    has no built-in `fetch`. test_09 now also skips on Node < 18 with
+    "Node.js 18 or later is needed (built-in fetch)".
+  - The README's Tests section now lists both requirements and the skip
+    behavior.
+- **Studio check:** in a headless browser, the memory-only notice was always
+  visible. "● Unsaved changes", the tab dot and the `●` page title appeared
+  after an edit and cleared on save. Stopping the database showed the red
+  banner explaining that saved data is gone.
+
+### Prompt 7: walkthrough script and Python 3.12
+
+**Prompt (summary):** Commit the headless walkthrough script into `tests/`
+as a manual script outside pytest, and mention it in TESTING.md and the
+README. Run the suite once on Python 3.12 with uv, since that is the spec
+minimum, and record the result. Then give me the commands to start
+everything myself.
+
+**Who did what:**
+
+- The session-2 script had hard-coded paths: the scratchpad, its venv and a
+  cached Chromium. Claude made it portable as `tests/studio_walkthrough.py`:
+  - paths relative to the script, with `LAMBDA3_DIR` and `CHROMIUM_PATH`
+    overrides;
+  - the Python that runs it is also used to restart services;
+  - screenshots go to a new temporary directory.
+
+  The docstring explains that it needs Playwright, and that it stops and
+  restarts LAMBDA3 and the database. The committed version was run from
+  scratch against freshly started services: **0 failed checks**.
+- **Python 3.12:**
+  `uv run --python 3.12 --no-project --with-requirements requirements.txt python -m pytest -q`
+  gave **263 passed on 3.12.16**. test_09 starts its services with the same
+  interpreter, so LAMBDA3 and the studio server also ran on 3.12. The result
+  was added to TESTING.md and the README.
+- Claude then started the three services for me, from the project venv, so I
+  could check the studio myself.
+
+### My final check in Chrome
+
+As a last check, I had Claude in Chrome click through all five studio flows
+on the running studio at `http://127.0.0.1:8002/`. **All five passed**:
+
+1. creating, opening, editing and saving programs;
+2. the stale-save conflict: saving an older revision was refused, nothing was
+   overwritten, and the server copy could be reloaded;
+3. creating a collection and adding, editing, deleting and reloading cases;
+4. running the collection against LAMBDA3, where a case edited after the
+   run was shown with its result marked as outdated;
+5. the unsaved-edits marker and the memory-only notice.
+
 ## How the work was reviewed
 
 - **Every prompt was reviewed first.** I wrote each prompt with Claude chat
@@ -216,5 +289,8 @@ Commit and push after each step.
   JavaScript modules.
 
 Final results: pytest **263 passed** (257 API tests and 6 studio
-integration tests). The studio walkthrough had 0 failed checks after the
-editor-overwrite fix.
+integration tests) on Python 3.14.10, 3.13.18 and 3.12.16. A fresh clone
+followed the README as written. The headless walkthrough
+(`tests/studio_walkthrough.py`) had 0 failed checks after the
+editor-overwrite fix. My own click-through in Chrome passed all five
+studio flows.
