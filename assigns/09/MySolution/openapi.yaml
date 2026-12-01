@@ -1,0 +1,685 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: LAMBDA-studio Database Service
+  version: "1.0"
+  description: |
+    In-memory storage for LAMBDA-studio programs and test collections.
+    All data lives in the service process and is lost when the process stops.
+    The service never parses or runs LAMBDA source. API.md is the full
+    contract. It defines the rules JSON Schema cannot express: name trimming
+    and uniqueness, revision handling, request processing order, and snapshot
+    pagination.
+servers:
+  - url: http://127.0.0.1:8001/api/v1
+
+tags:
+  - name: service
+  - name: programs
+  - name: collections
+  - name: cases
+
+paths:
+  /health:
+    get:
+      tags: [service]
+      operationId: getHealth
+      summary: Liveness and API version
+      responses:
+        "200":
+          description: Service is running
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /programs:
+    post:
+      tags: [programs]
+      operationId: createProgram
+      summary: Create a program
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProgramInput" }
+      responses:
+        "201":
+          description: Created
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProgramEnvelope" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "409": { $ref: "#/components/responses/NameOrCapacityConflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    get:
+      tags: [programs]
+      operationId: listPrograms
+      summary: List programs (snapshot pagination)
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of programs, oldest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProgramPage" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /programs/{program_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProgramId"
+    get:
+      tags: [programs]
+      operationId: getProgram
+      summary: Get one program
+      responses:
+        "200":
+          description: The program
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProgramEnvelope" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    put:
+      tags: [programs]
+      operationId: updateProgram
+      summary: Replace a program's name, source, and description
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProgramInput" }
+      responses:
+        "200":
+          description: Updated; revision increased by one
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProgramEnvelope" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    delete:
+      tags: [programs]
+      operationId: deleteProgram
+      summary: Delete a program (test case snapshots are not affected)
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/RevisionConflict" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /collections:
+    post:
+      tags: [collections]
+      operationId: createCollection
+      summary: Create an empty test collection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CollectionInput" }
+      responses:
+        "201":
+          description: Created
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollectionEnvelope" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "409": { $ref: "#/components/responses/NameOrCapacityConflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    get:
+      tags: [collections]
+      operationId: listCollections
+      summary: List collections with their cases (snapshot pagination)
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of collections, oldest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollectionPage" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /collections/{collection_id}:
+    parameters:
+      - $ref: "#/components/parameters/CollectionId"
+    get:
+      tags: [collections]
+      operationId: getCollection
+      summary: Get one collection with its ordered cases
+      responses:
+        "200":
+          description: The collection
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollectionEnvelope" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    put:
+      tags: [collections]
+      operationId: updateCollection
+      summary: Replace name and description only; cases and their order are unchanged
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CollectionInput" }
+      responses:
+        "200":
+          description: Updated; revision increased by one
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollectionEnvelope" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    delete:
+      tags: [collections]
+      operationId: deleteCollection
+      summary: Delete a collection and all of its cases
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/RevisionConflict" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /collections/{collection_id}/cases:
+    parameters:
+      - $ref: "#/components/parameters/CollectionId"
+    post:
+      tags: [cases]
+      operationId: addCase
+      summary: Append a test case; uses and bumps the collection revision
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TestCaseInput" }
+      responses:
+        "201":
+          description: Added as the last case; collection revision increased by one
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollectionEnvelope" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+  /collections/{collection_id}/cases/{case_id}:
+    parameters:
+      - $ref: "#/components/parameters/CollectionId"
+      - $ref: "#/components/parameters/CaseId"
+    put:
+      tags: [cases]
+      operationId: updateCase
+      summary: Replace a case in place (same ID and position); bumps the collection revision
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TestCaseInput" }
+      responses:
+        "200":
+          description: Updated; collection revision increased by one
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollectionEnvelope" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "500": { $ref: "#/components/responses/InternalError" }
+    delete:
+      tags: [cases]
+      operationId: deleteCase
+      summary: Remove a case; returns the collection (200, not 204)
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: Removed; remaining order kept; collection revision increased by one
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollectionEnvelope" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/RevisionConflict" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "500": { $ref: "#/components/responses/InternalError" }
+
+components:
+  parameters:
+    ProgramId:
+      name: program_id
+      in: path
+      required: true
+      description: Opaque program ID from an earlier response. Not format-checked; any value that names no program returns 404.
+      schema: { type: string, minLength: 1 }
+    CollectionId:
+      name: collection_id
+      in: path
+      required: true
+      description: Opaque collection ID from an earlier response. Not format-checked; any value that names no collection returns 404.
+      schema: { type: string, minLength: 1 }
+    CaseId:
+      name: case_id
+      in: path
+      required: true
+      description: Opaque case ID within the collection. Not format-checked; any value that names no case of this collection returns 404.
+      schema: { type: string, minLength: 1 }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size. Values outside 1–100 are rejected, not clamped.
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: |
+        Opaque next_cursor from an earlier page of the same list. Malformed,
+        expired (10 minutes idle, evicted, or service restarted), and
+        other-list cursors return 400 invalid_request with details.field
+        "cursor".
+      schema: { type: string, minLength: 1 }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: |
+        Current revision as one strong entity tag, e.g. "3". Missing on an
+        existing record returns 428. Malformed returns 400. Stale returns 409.
+        A missing record returns 404 regardless.
+      schema: { type: string, pattern: '^"[1-9][0-9]*"$' }
+
+  headers:
+    ETag:
+      description: Current revision as a quoted decimal number, e.g. "3"
+      schema: { type: string, pattern: '^"[1-9][0-9]*"$' }
+    Location:
+      description: Path of the created program or collection
+      schema: { type: string }
+    Allow:
+      description: Methods supported by the route
+      schema: { type: string }
+
+  responses:
+    InvalidRequest:
+      description: Malformed JSON, invalid field, query parameter, cursor, or If-Match (invalid_request)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    NotFound:
+      description: Unknown route or record (record_not_found)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    RevisionConflict:
+      description: Stale If-Match (revision_conflict); the ETag header carries the current revision
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    NameOrCapacityConflict:
+      description: duplicate_name or capacity_limit
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    Conflict:
+      description: revision_conflict (with ETag header), duplicate_name, or capacity_limit
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    PayloadTooLarge:
+      description: Request body larger than 1 MiB (payload_too_large)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    UnsupportedMediaType:
+      description: Content-Type is not application/json (unsupported_media_type)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    PreconditionRequired:
+      description: If-Match missing on an existing record (precondition_required)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    MethodNotAllowed:
+      description: |
+        Known route, unsupported method (method_not_allowed). Can be returned
+        by every path for methods not listed under it.
+      headers:
+        Allow: { $ref: "#/components/headers/Allow" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    InternalError:
+      description: Unexpected failure (internal_error); no internal details
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  schemas:
+    # ---------- scalar building blocks ----------
+    ProgramId:
+      description: Format of generated IDs (output only; path IDs are not format-checked)
+      type: string
+      pattern: "^prg_[0-9a-f]{16}$"
+    CollectionId:
+      type: string
+      pattern: "^col_[0-9a-f]{16}$"
+    CaseId:
+      type: string
+      pattern: "^case_[0-9a-f]{16}$"
+    Timestamp:
+      description: UTC ISO 8601 with milliseconds and Z suffix
+      type: string
+      pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$'
+    Revision:
+      type: integer
+      minimum: 1
+    NameIn:
+      description: |
+        Required. Must contain a non-whitespace character. Leading and
+        trailing whitespace is removed and the trimmed name must be 1–100
+        characters (checked by the service; the raw string may be longer
+        only by its surrounding whitespace).
+      type: string
+      pattern: '\S'
+    NameOut:
+      description: Trimmed name as stored
+      type: string
+      minLength: 1
+      maxLength: 100
+      pattern: '^\S(.*\S)?$'
+    Source:
+      description: LAMBDA source text, stored verbatim; at least one non-whitespace character
+      type: string
+      minLength: 1
+      maxLength: 32768
+      pattern: '\S'
+    Description:
+      type: string
+      maxLength: 2000
+
+    # ---------- expected outcome ----------
+    Expected:
+      description: Exactly one tagged shape; unknown fields rejected
+      oneOf:
+        - $ref: "#/components/schemas/ExpectedValue"
+        - $ref: "#/components/schemas/ExpectedError"
+      discriminator:
+        propertyName: kind
+        mapping:
+          value: "#/components/schemas/ExpectedValue"
+          error: "#/components/schemas/ExpectedError"
+    ExpectedValue:
+      type: object
+      additionalProperties: false
+      required: [kind, value]
+      properties:
+        kind: { const: value }
+        value:
+          description: Formatted value text from LAMBDA3 lambda.interpret (result.value), compared exactly
+          type: string
+          maxLength: 32768
+    ExpectedError:
+      type: object
+      additionalProperties: false
+      required: [kind, category]
+      properties:
+        kind: { const: error }
+        category:
+          description: syntax = LAMBDA3 error -32010; type = LAMBDA3 error -32011
+          enum: [syntax, type]
+
+    # ---------- request bodies ----------
+    ProgramInput:
+      type: object
+      additionalProperties: false
+      required: [name, source]
+      properties:
+        name: { $ref: "#/components/schemas/NameIn" }
+        source: { $ref: "#/components/schemas/Source" }
+        description: { $ref: "#/components/schemas/Description" }
+    CollectionInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { $ref: "#/components/schemas/NameIn" }
+        description: { $ref: "#/components/schemas/Description" }
+    TestCaseInput:
+      type: object
+      additionalProperties: false
+      required: [name, source, expected]
+      properties:
+        name: { $ref: "#/components/schemas/NameIn" }
+        source: { $ref: "#/components/schemas/Source" }
+        expected: { $ref: "#/components/schemas/Expected" }
+        description: { $ref: "#/components/schemas/Description" }
+
+    # ---------- representations ----------
+    Program:
+      type: object
+      additionalProperties: false
+      required: [id, name, source, description, created_at, updated_at, revision]
+      properties:
+        id: { $ref: "#/components/schemas/ProgramId" }
+        name: { $ref: "#/components/schemas/NameOut" }
+        source: { $ref: "#/components/schemas/Source" }
+        description: { $ref: "#/components/schemas/Description" }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        updated_at: { $ref: "#/components/schemas/Timestamp" }
+        revision: { $ref: "#/components/schemas/Revision" }
+    TestCase:
+      type: object
+      additionalProperties: false
+      required: [id, name, source, expected, description]
+      properties:
+        id: { $ref: "#/components/schemas/CaseId" }
+        name: { $ref: "#/components/schemas/NameOut" }
+        source: { $ref: "#/components/schemas/Source" }
+        expected: { $ref: "#/components/schemas/Expected" }
+        description: { $ref: "#/components/schemas/Description" }
+    Collection:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, created_at, updated_at, revision, cases]
+      properties:
+        id: { $ref: "#/components/schemas/CollectionId" }
+        name: { $ref: "#/components/schemas/NameOut" }
+        description: { $ref: "#/components/schemas/Description" }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        updated_at: { $ref: "#/components/schemas/Timestamp" }
+        revision: { $ref: "#/components/schemas/Revision" }
+        cases:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/TestCase" }
+
+    # ---------- response envelopes ----------
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, version]
+      properties:
+        status: { const: ok }
+        version: { const: "1.0" }
+    ProgramEnvelope:
+      type: object
+      additionalProperties: false
+      required: [program]
+      properties:
+        program: { $ref: "#/components/schemas/Program" }
+    CollectionEnvelope:
+      type: object
+      additionalProperties: false
+      required: [collection]
+      properties:
+        collection: { $ref: "#/components/schemas/Collection" }
+    ProgramPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/Program" }
+        next_cursor: { type: [string, "null"] }
+    CollectionPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/Collection" }
+        next_cursor: { type: [string, "null"] }
+
+    # ---------- errors ----------
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error: { $ref: "#/components/schemas/Error" }
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          enum:
+            - invalid_request
+            - record_not_found
+            - method_not_allowed
+            - duplicate_name
+            - revision_conflict
+            - capacity_limit
+            - payload_too_large
+            - unsupported_media_type
+            - precondition_required
+            - internal_error
+        message:
+          description: Human-readable; not stable, do not compare
+          type: string
+        current_revision:
+          description: Present only for revision_conflict
+          $ref: "#/components/schemas/Revision"
+        details:
+          oneOf:
+            - $ref: "#/components/schemas/InvalidRequestDetails"
+            - $ref: "#/components/schemas/CapacityDetails"
+            - $ref: "#/components/schemas/PayloadDetails"
+      allOf:
+        - if: { properties: { code: { const: revision_conflict } } }
+          then: { required: [current_revision] }
+          else: { not: { required: [current_revision] } }
+        - if: { properties: { code: { enum: [invalid_request, capacity_limit, payload_too_large] } } }
+          then: { required: [details] }
+          else: { not: { required: [details] } }
+    InvalidRequestDetails:
+      type: object
+      additionalProperties: false
+      required: [location, problem]
+      properties:
+        location: { enum: [body, query, header] }
+        field:
+          description: Field, parameter, or header name; nested body fields use dots (expected.kind)
+          type: string
+        problem:
+          enum:
+            - malformed
+            - required
+            - type
+            - blank
+            - too_long
+            - out_of_range
+            - unknown_field
+            - invalid_value
+            - duplicate_parameter
+            - expired
+            - wrong_list
+        max: { type: integer }
+        actual: { type: integer }
+    CapacityDetails:
+      type: object
+      additionalProperties: false
+      required: [resource, max]
+      properties:
+        resource: { enum: [programs, collections, cases_in_collection, cases_total] }
+        max: { type: integer }
+    PayloadDetails:
+      type: object
+      additionalProperties: false
+      required: [max]
+      properties:
+        max: { const: 1048576 }
