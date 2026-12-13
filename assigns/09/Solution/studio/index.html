@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LAMBDA-studio · In-memory library</title>
+  <link rel="stylesheet" href="/studio/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div><p class="eyebrow">LAMBDA-studio · Assign09</p><h1>Program library</h1></div>
+    <div class="status"><span class="pulse"></span><span id="service-status">Checking LAMBDA-studio service…</span></div>
+  </header>
+  <main>
+    <div class="notice"><strong>In-memory service</strong><span>Saved records survive browser reloads while this service runs. They are cleared when it stops.</span></div>
+    <div id="message" class="message" role="status" aria-live="polite"></div>
+    <section class="layout">
+      <aside class="panel library">
+        <div class="section-title"><div><p class="eyebrow">Your workspace</p><h2>Saved programs</h2></div><button id="new-program" class="icon-button" aria-label="Create a new program">＋</button></div>
+        <div id="program-list" class="record-list"></div>
+        <div class="divider"></div>
+        <div class="section-title"><div><p class="eyebrow">Reusable checks</p><h2>Test collections</h2></div><button id="new-collection" class="icon-button" aria-label="Create a collection">＋</button></div>
+        <div id="collection-list" class="record-list"></div>
+      </aside>
+      <section class="workspace">
+        <article class="panel editor">
+          <div class="section-title"><div><p class="eyebrow" id="editor-kind">Unsaved draft</p><h2 id="editor-heading">Create a program</h2></div><span id="dirty-badge" class="badge hidden">Unsaved edits</span></div>
+          <label for="program-name">Name</label><input id="program-name" maxlength="200" placeholder="e.g. Factorial">
+          <label for="program-description">Description <span class="muted">(optional)</span></label><input id="program-description" maxlength="2000" placeholder="What does this program do?">
+          <label for="program-source">LAMBDA source</label><textarea id="program-source" spellcheck="false" placeholder="let fact : sint -> sint =\n  fix fact(n: sint): sint =>\n    if n <= 1 then 1 else n * fact(n - 1)\nin fact(6) end"></textarea>
+          <div class="editor-footer"><span id="revision-label" class="muted">New program</span><button id="save-program" class="primary">Save program</button></div>
+        </article>
+        <article class="panel collections">
+          <div class="section-title"><div><p class="eyebrow">Test data</p><h2 id="collection-heading">Test collection</h2></div><div><span id="collection-dirty" class="badge hidden">Unsaved collection name</span><span class="muted">Source snapshots run through LAMBDA3</span></div></div>
+          <div class="collection-controls">
+            <label for="collection-name">Collection name</label><input id="collection-name" placeholder="e.g. Arithmetic checks">
+            <label for="case-name">Case name</label><input id="case-name" placeholder="e.g. factorial of 6">
+            <label for="case-source">Case source</label><textarea id="case-source" class="case-source" spellcheck="false" placeholder="720"></textarea>
+          <div class="expected-row"><div><label for="expected-kind">Expected outcome</label><select id="expected-kind"><option value="value">Formatted value</option><option value="syntax">Syntax error</option><option value="type">Type error</option></select></div><div id="expected-value-wrap"><label for="expected-value">Expected formatted value</label><input id="expected-value" value="720"></div></div>
+          <div id="case-unsaved" class="muted hidden">Case draft has not been saved yet.</div>
+            <div class="buttons"><button id="save-collection" class="primary">Save collection</button><button id="add-case" class="secondary">Add case</button><button id="run-collection" class="secondary">Run collection</button></div>
+          </div>
+          <div class="lambda-config"><label for="lambda-url">LAMBDA3 JSON-RPC endpoint</label><input id="lambda-url" value="/rpc"><small>Uses the integrated Assign07 <code>lambda.interpret</code> method on this service.</small></div>
+          <div id="case-list" class="case-list"><p class="muted">Choose a collection or create one to manage cases.</p></div>
+          <div id="run-results" class="run-results"></div>
+        </article>
+      </section>
+    </section>
+  </main>
+  <script src="/studio/app.js" defer></script>
+</body>
+</html>
