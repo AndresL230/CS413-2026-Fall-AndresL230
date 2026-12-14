@@ -1,5 +1,6 @@
 """Constants, defaults, and the LAMBDA3 import path helper."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -12,8 +13,13 @@ WORKER_STACK_BYTES = 512 * 1024 * 1024
 HOST = "127.0.0.1"
 PORT = 8000
 
-# MySolution/lambda_rpc/config.py -> MySolution/../LAMBDA3 (never cwd based)
-LAMBDA3_DIR = (Path(__file__).resolve().parent.parent.parent / "LAMBDA3")
+# Assign10 layout: assigns/10/MySolution/Assig07/lambda_rpc/config.py.
+# The instructor's interpreter stays in assigns/07/LAMBDA3, i.e.
+# MySolution/../../07/LAMBDA3 (never cwd based). LAMBDA3_DIR overrides it.
+_MYSOLUTION = Path(__file__).resolve().parent.parent.parent
+LAMBDA3_DIR = Path(
+    os.environ.get("LAMBDA3_DIR") or (_MYSOLUTION.parent.parent / "07" / "LAMBDA3")
+).resolve()
 
 DEFAULTS = {
     "MAX_SOURCE_CHARS": MAX_SOURCE_CHARS,
