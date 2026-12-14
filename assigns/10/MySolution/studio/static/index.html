@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LAMBDA Studio</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <main class="page">
+    <header class="head">
+      <div>
+        <h1>LAMBDA Studio</h1>
+        <p class="muted">Save LAMBDA programs and test collections, and run them against LAMBDA3.</p>
+      </div>
+      <div class="pills" aria-label="Service status">
+        <span id="pill-db" class="pill" data-state="unknown">Database: checking…</span>
+        <span id="pill-lambda" class="pill" data-state="unknown">LAMBDA3: checking…</span>
+      </div>
+    </header>
+
+    <p id="memory-note" class="note">
+      <strong>Memory only:</strong> saved programs and test collections live in the database
+      service's memory. They are <strong>erased when that service stops or restarts</strong>,
+      and there is no other copy.
+    </p>
+    <div id="service-banner" role="alert" hidden></div>
+
+    <nav class="tabs" role="tablist">
+      <button id="tab-btn-programs" role="tab" type="button" aria-selected="true"
+              aria-controls="tab-programs">Programs <span class="dot" hidden>●</span></button>
+      <button id="tab-btn-collections" role="tab" type="button" aria-selected="false"
+              aria-controls="tab-collections">Test collections <span class="dot" hidden>●</span></button>
+    </nav>
+
+    <!-- ===================================================== Programs -->
+    <section id="tab-programs" class="tab" role="tabpanel">
+      <aside class="list-pane">
+        <div class="row">
+          <button id="program-new" class="primary" type="button">New program</button>
+          <button id="program-refresh" type="button">Refresh</button>
+        </div>
+        <p id="program-list-message" class="muted small"></p>
+        <ul id="program-list" class="record-list" aria-label="Saved programs"></ul>
+      </aside>
+
+      <div class="work-pane">
+        <p id="program-empty" class="placeholder">Open a saved program or create a new one.</p>
+        <div id="program-editor" hidden>
+          <div class="title-row">
+            <h2 id="program-heading">Program</h2>
+            <span id="program-dirty" class="dirty" hidden>● Unsaved changes</span>
+            <span id="program-meta" class="muted small"></span>
+          </div>
+
+          <div id="program-conflict" class="conflict" role="alert" hidden></div>
+          <p id="program-message" class="message" role="status" hidden></p>
+
+          <label class="stack">Name <input id="program-name" type="text" maxlength="200" autocomplete="off"></label>
+          <label class="stack">Description <input id="program-description" type="text" autocomplete="off"></label>
+          <label class="stack">Source
+            <textarea id="program-source" rows="12" spellcheck="false"></textarea>
+          </label>
+
+          <div class="row">
+            <button id="program-save" class="primary" type="button">Save</button>
+            <button id="program-reload" type="button">Reload server copy</button>
+            <button id="program-run" type="button">Run</button>
+            <button id="program-delete" class="danger" type="button">Delete</button>
+          </div>
+          <pre id="program-output" class="output" hidden></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================== Collections -->
+    <section id="tab-collections" class="tab" role="tabpanel" hidden>
+      <aside class="list-pane">
+        <form id="collection-create" class="row">
+          <input id="collection-new-name" type="text" placeholder="New collection name" autocomplete="off">
+          <button class="primary" type="submit">Create</button>
+        </form>
+        <div class="row"><button id="collection-refresh" type="button">Refresh</button></div>
+        <p id="collection-list-message" class="muted small"></p>
+        <ul id="collection-list" class="record-list" aria-label="Test collections"></ul>
+      </aside>
+
+      <div class="work-pane">
+        <p id="collection-empty" class="placeholder">Open a collection or create one.</p>
+        <div id="collection-view" hidden>
+          <div class="title-row">
+            <h2 id="collection-heading">Collection</h2>
+            <span id="collection-dirty" class="dirty" hidden>● Unsaved changes</span>
+            <span id="collection-meta" class="muted small"></span>
+          </div>
+
+          <div id="collection-conflict" class="conflict" role="alert" hidden></div>
+          <p id="collection-message" class="message" role="status" hidden></p>
+
+          <div class="grid-2">
+            <label class="stack">Name <input id="collection-name" type="text" autocomplete="off"></label>
+            <label class="stack">Description <input id="collection-description" type="text" autocomplete="off"></label>
+          </div>
+          <div class="row">
+            <button id="collection-save" type="button">Save details</button>
+            <button id="collection-reload" type="button">Reload from service</button>
+            <button id="collection-delete" class="danger" type="button">Delete collection</button>
+          </div>
+
+          <h3>Test cases</h3>
+          <table class="cases">
+            <thead><tr><th>#</th><th>Name</th><th>Expected</th><th>Last run</th><th></th></tr></thead>
+            <tbody id="case-rows"></tbody>
+          </table>
+          <div class="row"><button id="case-new" type="button">Add case</button></div>
+
+          <fieldset id="case-editor" hidden>
+            <legend id="case-editor-title">New case</legend>
+            <span id="case-dirty" class="dirty" hidden>● Unsaved case</span>
+            <label class="stack">Name <input id="case-name" type="text" autocomplete="off"></label>
+            <label class="stack">Source
+              <textarea id="case-source" rows="6" spellcheck="false"></textarea>
+            </label>
+            <label class="inline">Copy source from saved program
+              <select id="case-from-program"><option value="">—</option></select>
+            </label>
+            <div class="row">
+              <label class="inline">Expected
+                <select id="case-kind">
+                  <option value="value">value</option>
+                  <option value="syntax">syntax error</option>
+                  <option value="type">type error</option>
+                </select>
+              </label>
+              <label class="inline" id="case-value-label">Value
+                <input id="case-value" type="text" placeholder='e.g. 720 or [1, 2]' autocomplete="off">
+              </label>
+            </div>
+            <label class="stack">Description <input id="case-description" type="text" autocomplete="off"></label>
+            <div class="row">
+              <button id="case-save" class="primary" type="button">Save case</button>
+              <button id="case-cancel" type="button">Cancel</button>
+            </div>
+          </fieldset>
+
+          <h3>Run</h3>
+          <div class="row">
+            <button id="run-start" class="primary" type="button">Run collection</button>
+            <button id="run-stop" type="button" disabled>Stop</button>
+            <span id="run-progress" class="muted"></span>
+          </div>
+          <p id="run-summary" class="summary" hidden></p>
+          <ol id="run-results" class="results"></ol>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/static/main.js"></script>
+</body>
+</html>
