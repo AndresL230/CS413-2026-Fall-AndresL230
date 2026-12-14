@@ -15,7 +15,7 @@ info:
     (default `http://127.0.0.1:8000`): the studio pages and assets, this
     `/api/v1` API, and `POST /rpc`. No CORS headers are ever sent and no
     preflight is ever approved. Every `/api/v1` response carries
-    `Cache-Control: no-store`.
+    `Cache-Control: no-store, no-transform`.
 
     The database service never parses or runs LAMBDA source. `POST /rpc` is
     the separate, public Assign07 LAMBDA3 JSON-RPC service mounted in the same
@@ -872,7 +872,7 @@ components:
   headers:
     CacheControl:
       description: Sent on every /api/v1 response
-      schema: { const: no-store }
+      schema: { const: "no-store, no-transform" }
     ETag:
       description: Current revision as a quoted decimal number, e.g. "3"
       schema: { type: string, pattern: '^"[1-9][0-9]*"$' }

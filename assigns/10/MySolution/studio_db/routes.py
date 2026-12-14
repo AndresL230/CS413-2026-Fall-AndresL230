@@ -160,7 +160,7 @@ class RpcDispatcher:
             if origin is not None and origin not in self.allowed_origins:
                 resp = _json_response(OriginRejected().to_body(), 403, headers={
                     "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
-                    "Referrer-Policy": "same-origin", "Cache-Control": "no-store"})
+                    "Referrer-Policy": "same-origin", "Cache-Control": "no-store, no-transform"})
                 return resp(environ, start_response)
         return self.rpc_app(environ, start_response)
 
@@ -300,7 +300,9 @@ def create_app(settings=None, *, db=None, service=None, auth=None, limits=None,
         resp.headers.setdefault("X-Frame-Options", "DENY")
         resp.headers.setdefault("Referrer-Policy", "same-origin")
         if request.path.startswith(P + "/") or request.path == P:
-            resp.headers["Cache-Control"] = "no-store"
+            # no-transform: a CDN in front (Cloudflare) must not compress the
+            # body, because compressing turns ETag "3" into W/"3" (API.md §2.2).
+            resp.headers["Cache-Control"] = "no-store, no-transform"
         if resp.status_code == 204:
             resp.headers.pop("Content-Type", None)  # no body, no media type
         return resp

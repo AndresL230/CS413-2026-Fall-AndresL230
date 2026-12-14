@@ -7,7 +7,7 @@ Spec coverage (Assign10.md, "Automated tests must ... cover"):
   session, Origin, and CSRF checks (the `api` fixture is signed in as alice),
   so these tests also confirm those rules apply after the auth steps of
   API.md §2.1.1 (steps 7-9 after steps 3-5).
-- API.md §2.2 headers: `Cache-Control: no-store` on every /api/v1 response,
+- API.md §2.2 headers: `Cache-Control: no-store, no-transform` on every /api/v1 response,
   the security headers, and no CORS headers.
 - API.md §2.1.4: health is public.
 """
@@ -59,7 +59,7 @@ SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DEN
 
 
 def _assert_api_headers(r):
-    assert r.headers.get("Cache-Control") == "no-store", (r.status_code, dict(r.headers))
+    assert r.headers.get("Cache-Control") == "no-store, no-transform", (r.status_code, dict(r.headers))
     for name, value in SECURITY_HEADERS.items():
         assert r.headers.get(name) == value, (name, r.status_code)
     assert not [h for h in r.headers.keys() if h.lower().startswith("access-control-")]

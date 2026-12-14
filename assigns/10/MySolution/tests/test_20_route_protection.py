@@ -128,7 +128,7 @@ def test_route_without_valid_session_is_401_and_changes_nothing(world, method, t
     before = db_state(world.app.db_path)  # uses TEST-ONLY HELPER: direct SQL read
     r = _send(world, method, template, body, cookie_kind)
     assert_error(r, 401, "authentication_required")
-    assert r.headers["Cache-Control"] == "no-store"
+    assert r.headers["Cache-Control"] == "no-store, no-transform"
     set_cookies = r.headers.getlist("Set-Cookie")
     if cookie_kind == "none":
         assert not any(c.startswith(f"{SESSION_COOKIE}=") for c in set_cookies)

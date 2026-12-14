@@ -60,7 +60,10 @@ export class StorageAdapter {
       throw new StorageError("protocol", "The server sent a non-JSON response.",
                              { status: response.status });
     }
-    const etag = response.headers.get("ETag");
+    // A proxy that compresses the body may weaken the ETag to W/"<revision>"
+    // (the server asks it not to with Cache-Control: no-transform); the
+    // revision inside is still the record's, so accept both forms.
+    const etag = response.headers.get("ETag")?.replace(/^W\//, "") ?? null;
     const rec = data.program || data.collection;
     if (rec && etag !== null && etag !== `"${rec.revision}"`) {
       throw new StorageError("protocol", "ETag does not match the record revision.");

@@ -492,7 +492,7 @@ def test_me_returns_exactly_id_and_username(test_app):
     assert body == {"user": {"id": api.user["id"], "username": "Exact_Name"}}
     assert set(body) == {"user"} and set(body["user"]) == {"id", "username"}
     assert not r.headers.getlist("Set-Cookie")
-    assert r.headers.get("Cache-Control") == "no-store"
+    assert r.headers.get("Cache-Control") == "no-store, no-transform"
 
 
 def test_no_auth_response_discloses_passwords_verifiers_session_ids_or_context_ids(test_app):

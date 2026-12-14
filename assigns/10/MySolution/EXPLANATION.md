@@ -18,7 +18,11 @@ Related documents:
 2026-12-13 from this code* came from this checkout:
 
 - The HTTP exchanges come from a real `server.py` (Python 3.14.10, Flask
-  3.1.3, Werkzeug 3.1.9, argon2-cffi 25.1.0). It ran on a free loopback
+  3.1.3, Werkzeug 3.1.9, argon2-cffi 25.1.0), as it was on 2026-12-13.
+  Two later changes are not visible in those blocks: `server.py` now serves
+  with waitress instead of Werkzeug's development server, and `/api/v1`
+  responses now carry `Cache-Control: no-store, no-transform` (so Cloudflare
+  does not compress them and weaken the ETag). It ran on a free loopback
   port, with `STUDIO_DB_PATH` pointing at a throwaway database outside the
   repository, and `curl` kept one cookie jar per user.
 - The LAMBDA3 traces come from a script that imports the instructor's
@@ -157,7 +161,7 @@ The user edits program `sum` (revision 2) and clicks Save.
 | 7 | `routes.py:75 _json_body` | Size ≤ 1 MiB (`413`), media type (`415`), UTF-8 JSON object (`400`). |
 | 8 | `studio_db/service.py:176 update_program` | `with self._write()` opens `BEGIN IMMEDIATE` (`Database.transaction`, sqlite_store.py:115). Inside the transaction: `_require` selects `WHERE id = ? AND owner_id = ?` (`404` if absent or foreign) → `_check_revision` (`428` / `400` / `409`) → `validation.program_input` (`400`) → `_check_unique` per owner (`409 duplicate_name`) → `_bump` (revision + 1, new `updated_at`) → `store.put` (`UPDATE ... WHERE id = ? AND owner_id = ?`). |
 | 9 | `sqlite_store.py:137-139` | Leaving the `with` block runs `COMMIT`. With `synchronous=FULL` the WAL is synced before COMMIT returns. Any exception before that runs `ROLLBACK`. |
-| 10 | `routes.py:248 program_resp`, `:261 common_headers` | `200` with `ETag: "3"` and the record, plus `Cache-Control: no-store`. The response is built only after the service returned, that is, after COMMIT. |
+| 10 | `routes.py:248 program_resp`, `:261 common_headers` | `200` with `ETag: "3"` and the record, plus `Cache-Control: no-store, no-transform`. The response is built only after the service returned, that is, after COMMIT. |
 | 11 | `storage.js:63-67` then `programs.js` | The adapter checks that the ETag equals `program.revision`. The page stores revision 3 and shows "Saved as revision 3." A `409` opens the conflict view (`showConflict`); a `401` opens the sign-in dialog and retries once with the same body and `If-Match`. |
 
 The real exchange for steps 2–10 is in §3.4.
