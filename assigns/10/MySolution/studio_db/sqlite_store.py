@@ -12,6 +12,7 @@ failures are raised, never swallowed; any exception rolls back.
 All SQL is parameterized. Request values never become SQL text.
 """
 
+import os
 import sqlite3
 import threading
 import weakref
@@ -35,12 +36,31 @@ class _Holder:
         self.write = False
 
 
+def _prepare_private_file(path):
+    """Create the database directory (0700) and file (0600) if missing.
+
+    The file holds password verifiers, so it must not be readable by other
+    local users. SQLite gives its -wal/-shm files the main file's mode.
+    An existing database file is tightened to 0600.
+    """
+    parent = path.parent
+    if not parent.exists():
+        parent.mkdir(parents=True, mode=0o700)
+        os.chmod(parent, 0o700)  # mkdir's mode is reduced by the umask
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+    except FileExistsError:
+        pass
+    os.chmod(path, 0o600)
+
+
 class Database:
     def __init__(self, path):
         self.path = str(path)
         if self.path == ":memory:" or self.path.startswith("file:"):
             raise ValueError("Database needs a file path (one shared file for all threads)")
-        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        _prepare_private_file(Path(self.path))
         self._local = threading.local()
         self._lock = threading.Lock()
         self._finalizers = []
