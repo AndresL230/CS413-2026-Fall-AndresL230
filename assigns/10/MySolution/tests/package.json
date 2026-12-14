@@ -1,0 +1,15 @@
+{
+  "name": "lambda-studio-tests",
+  "version": "1.0.0",
+  "description": "Node dev dependency for tests/e2e_browser.mjs (Playwright driver only; Chromium comes from the Playwright cache or CHROMIUM_PATH)",
+  "scripts": {
+    "e2e": "node e2e_browser.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "playwright-core": "^1.66.0"
+  },
+  "private": true
+}

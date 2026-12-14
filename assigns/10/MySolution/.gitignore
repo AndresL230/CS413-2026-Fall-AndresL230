@@ -34,3 +34,4 @@ backups/
 *.sqlite3-shm
 *.db
 *.pre-restore-*
+node_modules/
