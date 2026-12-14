@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create an account · LAMBDA Studio</title>
+  <link rel="stylesheet" href="/studio/app.css">
+</head>
+<body>
+  <main class="auth-page">
+    <header>
+      <h1>LAMBDA Studio</h1>
+      <p class="muted">Save LAMBDA programs and test collections, and run them against LAMBDA3.</p>
+    </header>
+
+    <section class="auth-card" aria-labelledby="register-title">
+      <h2 id="register-title">Create an account</h2>
+      <p id="register-signed-in" class="note info small" hidden></p>
+
+      <form id="register-form" class="auth-form">
+        <label class="stack">Username
+          <input id="register-username" name="username" type="text" autocomplete="username"
+                 autocapitalize="none" spellcheck="false" required
+                 aria-describedby="register-username-hint register-username-error">
+        </label>
+        <p id="register-username-hint" class="hint">
+          3–32 letters, digits, underscores (_), or hyphens (-), starting with a letter or digit.
+          Not case-sensitive: “Ada” and “ada” are the same account.
+        </p>
+        <p id="register-username-error" class="field-error" hidden></p>
+
+        <label class="stack">Password
+          <input id="register-password" name="password" type="password" autocomplete="new-password"
+                 required aria-describedby="register-password-hint register-password-error">
+        </label>
+        <p id="register-password-hint" class="hint">
+          15–256 characters. Spaces and any characters are allowed, and no mix of upper case,
+          digits, or symbols is required: a few unrelated words make a good passphrase. Common
+          passwords and ones built from your username or this app's name are rejected.
+        </p>
+        <p id="register-password-count" class="hint" aria-live="polite"></p>
+        <p id="register-password-error" class="field-error" hidden></p>
+
+        <label class="stack">Confirm password
+          <input id="register-confirm" name="confirm" type="password" autocomplete="new-password"
+                 required aria-describedby="register-confirm-error">
+        </label>
+        <p id="register-confirm-error" class="field-error" hidden></p>
+
+        <p id="register-message" class="message" role="alert" hidden></p>
+        <div class="row">
+          <button id="register-submit" class="primary" type="submit">Create account</button>
+          <span class="muted">Already registered? <a href="/signin">Sign in</a>.</span>
+        </div>
+      </form>
+
+      <div id="register-done" class="auth-done" role="status" hidden>
+        <p id="register-done-message" class="message" data-tone="ok"></p>
+        <p>
+          For privacy we don't say whether a username is taken. If sign-in fails, the name may
+          already be in use — register with a different one.
+        </p>
+        <div class="row">
+          <a class="button primary" href="/signin">Go to sign in</a>
+          <button id="register-again" type="button">Register a different username</button>
+        </div>
+      </div>
+    </section>
+
+    <p class="note info small" id="about-note">
+      This app manages its own accounts, passwords, and sessions. There is no email, password
+      reset, or account recovery: keep your password in a password manager. Your saved programs
+      and collections are stored in a database on this server, survive restarts, and can be
+      recovered from the documented backup.
+    </p>
+  </main>
+  <script type="module" src="/studio/register.js"></script>
+</body>
+</html>

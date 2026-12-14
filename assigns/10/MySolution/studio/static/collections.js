@@ -153,7 +153,7 @@ export class CollectionsView {
       if (err.kind === "not_found") {
         await this.refresh();
         $("collection-list-message").textContent =
-          "That collection no longer exists (deleted, or the service restarted).";
+          "That collection no longer exists (it was deleted in another tab or browser).";
         return;
       }
       this.handleError(err, "Opening");
@@ -313,7 +313,7 @@ export class CollectionsView {
     const box = $("collection-conflict");
     box.hidden = false;
     box.replaceChildren(
-      h("strong", {}, `${action}: not applied. This collection was changed elsewhere.`),
+      h("strong", {}, `${action}: not applied. This collection was changed in another tab or browser signed in to your account.`),
       h("p", {}, `You have revision ${this.current.revision}; the service now has revision ` +
         `${err.currentRevision}. Nothing was overwritten. Reload to see the current cases` +
         (this.isDirty() ? " (this discards your unsaved edits here)." : ".")),
@@ -329,7 +329,7 @@ export class CollectionsView {
     box.hidden = false;
     box.replaceChildren(
       h("strong", {}, `${action}: that test case no longer exists.`),
-      h("p", {}, "It was deleted elsewhere. Reload the collection to see its current cases."),
+      h("p", {}, "It was deleted in another tab or browser. Reload the collection to see its current cases."),
       h("div", { class: "row" },
         h("button", { type: "button", class: "primary", onclick: () => this.reload({ force: true }) },
           "Reload collection from service")),
@@ -341,7 +341,7 @@ export class CollectionsView {
     box.hidden = false;
     box.replaceChildren(
       h("strong", {}, "This collection no longer exists on the service."),
-      h("p", {}, "It was deleted elsewhere, or the database service restarted and lost its data."),
+      h("p", {}, "It was deleted in another tab or browser signed in to your account."),
       h("div", { class: "row" },
         h("button", { type: "button", onclick: () => { this.setCurrent(null); } }, "Close it")),
     );

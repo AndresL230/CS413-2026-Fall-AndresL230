@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · LAMBDA Studio</title>
+  <link rel="stylesheet" href="/studio/app.css">
+</head>
+<body>
+  <main class="auth-page">
+    <header>
+      <h1>LAMBDA Studio</h1>
+      <p class="muted">Save LAMBDA programs and test collections, and run them against LAMBDA3.</p>
+    </header>
+
+    <section class="auth-card" aria-labelledby="signin-title">
+      <h2 id="signin-title">Sign in</h2>
+      <form id="signin-form" class="auth-form">
+        <label class="stack">Username
+          <input id="signin-username" name="username" type="text" autocomplete="username"
+                 autocapitalize="none" spellcheck="false" required
+                 aria-describedby="signin-username-error">
+        </label>
+        <p id="signin-username-error" class="field-error" hidden></p>
+
+        <label class="stack">Password
+          <input id="signin-password" name="password" type="password" autocomplete="current-password"
+                 required aria-describedby="signin-password-error">
+        </label>
+        <p id="signin-password-error" class="field-error" hidden></p>
+
+        <p id="signin-message" class="message" role="alert" hidden></p>
+        <div class="row">
+          <button id="signin-submit" class="primary" type="submit">Sign in</button>
+          <span class="muted">No account yet? <a href="/register">Create one</a>.</span>
+        </div>
+      </form>
+    </section>
+
+    <p class="note info small" id="about-note">
+      This app manages its own accounts, passwords, and sessions. There is no email, password
+      reset, or account recovery: keep your password in a password manager. Your saved programs
+      and collections are stored in a database on this server, survive restarts, and can be
+      recovered from the documented backup.
+    </p>
+  </main>
+  <script type="module" src="/studio/signin.js"></script>
+</body>
+</html>

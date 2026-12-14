@@ -114,7 +114,7 @@ export class ProgramsView {
       if (err.kind === "not_found") {
         await this.refresh();
         $("program-list-message").textContent =
-          "That program no longer exists (deleted, or the service restarted).";
+          "That program no longer exists (it was deleted in another tab or browser).";
         return;
       }
       this.handleError(err, "Opening");
@@ -185,7 +185,7 @@ export class ProgramsView {
   async showConflict(err, action) {
     showMessage($("program-message"), "");
     const box = $("program-conflict");
-    box.replaceChildren(h("strong", {}, "Not saved: someone else saved a newer version."));
+    box.replaceChildren(h("strong", {}, "Not saved: a newer version was saved elsewhere."));
     box.hidden = false;
     let server = null;
     try {
@@ -195,7 +195,7 @@ export class ProgramsView {
     }
     const newer = server?.revision ?? err.currentRevision;
     box.replaceChildren(
-      h("strong", {}, `Not ${action === "save" ? "saved" : "deleted"}: this program was changed elsewhere.`),
+      h("strong", {}, `Not ${action === "save" ? "saved" : "deleted"}: this program was changed in another tab or browser signed in to your account.`),
       h("p", {}, `You were editing revision ${this.open.revision}; the server now has revision ${newer}. ` +
         "Nothing was overwritten. Your edits are still in the editor."),
       server ? h("details", { open: true },
@@ -205,8 +205,21 @@ export class ProgramsView {
         h("button", { type: "button", class: "primary",
                       onclick: () => this.reloadServerCopy({ force: true }) },
           "Reload server copy (discard my edits)"),
+        server && action === "save" ? h("button", { type: "button", class: "danger",
+                      onclick: () => this.overwrite(server.revision) },
+          `Save my edits over revision ${server.revision}`) : null,
         h("button", { type: "button", onclick: () => this.hideConflict() }, "Keep my edits for now")),
     );
+  }
+
+  // Explicit choice after seeing the server copy: save the editor's content
+  // as the next revision after `revision`. If the program changed yet again
+  // in the meantime, this is another 409 and another prompt, never a blind write.
+  async overwrite(revision) {
+    if (!this.open || this.open.id === null) return;
+    this.open = { ...this.open, revision };
+    this.hideConflict();
+    await this.save();
   }
 
   showGone() {
@@ -214,7 +227,7 @@ export class ProgramsView {
     box.hidden = false;
     box.replaceChildren(
       h("strong", {}, "This program no longer exists on the server."),
-      h("p", {}, "It was deleted elsewhere, or the database service restarted and lost its data. " +
+      h("p", {}, "It was deleted in another tab or browser signed in to your account. " +
         "Your edits are still in the editor."),
       h("div", { class: "row" },
         h("button", { type: "button", class: "primary", onclick: () => this.saveAsNew() },

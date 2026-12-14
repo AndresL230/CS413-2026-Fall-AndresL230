@@ -1,60 +1,27 @@
-// Storage adapter: the ONLY studio module that knows the database REST API
-// (routes, HTTP methods, ETag/If-Match, cursors, error envelope). UI code
-// calls these methods and gets plain records or a StorageError back.
+// Storage adapter: the ONLY studio module that knows the library REST API
+// (routes, HTTP methods, ETag/If-Match, cursors). UI code calls these methods
+// and gets plain records or a StorageError back. The error envelope and the
+// friendly messages live in http.js, which it shares with the auth adapter.
+//
+// Authentication: when constructed with `auth` (an AuthAdapter), every unsafe
+// request carries `X-CSRF-Token: auth.csrfToken()`, and two failures are
+// handled here, each retried at most once, with the same body and If-Match:
+//   401 authentication_required -> await auth.requireSignIn(), then retry.
+//       The studio implements requireSignIn() as a modal sign-in dialog, so
+//       nothing navigates and unsaved editor state stays in the page.
+//   403 csrf_failed -> await auth.refreshCsrf(), then retry.
+// Both rejections happen before the server touches any data (API.md §2.1),
+// so retrying a POST cannot create a record twice.
+// Without `auth` (e.g. a bare Node script) no CSRF header is sent and a 401
+// is just thrown.
+//
 // `fetch` is injectable so the adapter can be tested without a browser.
 
-const BASE = "/api/v1";
+import { API_BASE, StorageError, exchange, isUnsafe } from "./http.js";
+
+export { StorageError };
+
 const PAGE = 100; // the service's maximum page size
-
-export class StorageError extends Error {
-  // kind: "network" | "unavailable" | "conflict" | "not_found" | "duplicate_name" |
-  //       "invalid" | "capacity" | "precondition" | "too_large" | "server" | "protocol"
-  constructor(kind, message, { status = null, code = null, details = null,
-                               currentRevision = null } = {}) {
-    super(message);
-    this.name = "StorageError";
-    this.kind = kind;
-    this.status = status;
-    this.code = code;
-    this.details = details;
-    this.currentRevision = currentRevision;
-  }
-
-  // True when the database cannot be reached at all (stopped, proxy down).
-  get unreachable() {
-    return this.kind === "network" || this.kind === "unavailable";
-  }
-}
-
-const KIND_BY_CODE = {
-  revision_conflict: "conflict",
-  record_not_found: "not_found",
-  duplicate_name: "duplicate_name",
-  invalid_request: "invalid",
-  capacity_limit: "capacity",
-  precondition_required: "precondition",
-  payload_too_large: "too_large",
-  upstream_unavailable: "unavailable", // added by the studio server's proxy
-  internal_error: "server",
-};
-
-function friendlyMessage(code, error) {
-  const d = error.details || {};
-  switch (code) {
-    case "invalid_request":
-      return d.field ? `${d.field}: ${error.message}` : error.message;
-    case "duplicate_name":
-      return error.message.replace(/^a /, "A ") + ". Choose another name.";
-    case "capacity_limit":
-      return `The database is full: ${error.message}.`;
-    case "upstream_unavailable":
-      return "The database service is not running or cannot be reached.";
-    case "internal_error":
-      return "The database service had an internal error. Nothing was changed.";
-    default:
-      return error.message;
-  }
-}
 
 function checkRecord(data, key) {
   const rec = data && data[key];
@@ -65,78 +32,67 @@ function checkRecord(data, key) {
 }
 
 export class StorageAdapter {
-  constructor({ fetch = globalThis.fetch?.bind(globalThis), timeoutMs = 10000 } = {}) {
+  constructor({ fetch = globalThis.fetch?.bind(globalThis), timeoutMs = 10000, auth = null } = {}) {
     this.fetch = fetch;
     this.timeoutMs = timeoutMs;
+    this.auth = auth;
   }
 
-  // One HTTP exchange. Returns { status, data } or throws StorageError.
-  async request(method, path, { body, revision, query } = {}) {
+  // One attempt. Returns { status, data } or throws StorageError.
+  async send(method, path, { body, revision, query } = {}) {
     const headers = {};
-    if (body !== undefined) headers["Content-Type"] = "application/json";
     if (revision !== undefined) headers["If-Match"] = `"${revision}"`;
-    let url = BASE + path;
+    if (this.auth && isUnsafe(method)) {
+      const token = this.auth.csrfToken();
+      if (token) headers["X-CSRF-Token"] = token;
+    }
+    let url = API_BASE + path;
     if (query) {
       const qs = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null));
       if ([...qs].length) url += `?${qs}`;
     }
 
-    const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), this.timeoutMs);
-    let response;
-    try {
-      response = await this.fetch(url, {
-        method,
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: abort.signal,
-      });
-    } catch {
-      throw new StorageError("network", abort.signal.aborted
-        ? `The database did not answer within ${this.timeoutMs / 1000} s.`
-        : "Cannot reach the studio server.");
-    } finally {
-      clearTimeout(timer);
-    }
-
+    const response = await exchange(this.fetch, method, url,
+                                    { headers, body, timeoutMs: this.timeoutMs });
     if (response.status === 204) return { status: 204, data: null };
-    let data = null;
-    const isJson = (response.headers.get("Content-Type") || "").includes("application/json");
-    if (isJson) {
-      try {
-        data = await response.json();
-      } catch {
-        throw new StorageError("protocol", "The database sent invalid JSON.",
-                               { status: response.status });
-      }
-    }
-
-    if (response.ok) {
-      if (data === null) {
-        throw new StorageError("protocol", "The database sent a non-JSON response.",
-                               { status: response.status });
-      }
-      const etag = response.headers.get("ETag");
-      const rec = data.program || data.collection;
-      if (rec && etag !== null && etag !== `"${rec.revision}"`) {
-        throw new StorageError("protocol", "ETag does not match the record revision.");
-      }
-      return { status: response.status, data };
-    }
-
-    const error = data && data.error;
-    if (!error || typeof error.code !== "string") {
-      const kind = [502, 503, 504].includes(response.status) ? "unavailable" : "protocol";
-      throw new StorageError(kind, `The studio server answered HTTP ${response.status}.`,
+    const { data } = response;
+    if (data === null) {
+      throw new StorageError("protocol", "The server sent a non-JSON response.",
                              { status: response.status });
     }
-    throw new StorageError(KIND_BY_CODE[error.code] || "server",
-                           friendlyMessage(error.code, error), {
-      status: response.status,
-      code: error.code,
-      details: error.details || null,
-      currentRevision: error.current_revision ?? null,
-    });
+    const etag = response.headers.get("ETag");
+    const rec = data.program || data.collection;
+    if (rec && etag !== null && etag !== `"${rec.revision}"`) {
+      throw new StorageError("protocol", "ETag does not match the record revision.");
+    }
+    return { status: response.status, data };
+  }
+
+  // One logical request: send(), plus the sign-in and CSRF recoveries above.
+  async request(method, path, options = {}) {
+    let signInRetried = false;
+    let csrfRetried = false;
+    for (;;) {
+      const generation = this.auth?.generation;
+      const tokenSent = this.auth?.csrfToken();
+      try {
+        return await this.send(method, path, options);
+      } catch (err) {
+        if (!this.auth || !(err instanceof StorageError)) throw err;
+        if (err.code === "authentication_required" && !signInRetried) {
+          signInRetried = true;
+          // Throws an "auth" StorageError if the user cancels the dialog.
+          await this.auth.requireSignIn({ since: generation });
+          continue;
+        }
+        if (err.code === "csrf_failed" && !csrfRetried) {
+          csrfRetried = true;
+          await this.auth.refreshCsrf({ ifStill: tokenSent });
+          continue;
+        }
+        throw err;
+      }
+    }
   }
 
   async health() {

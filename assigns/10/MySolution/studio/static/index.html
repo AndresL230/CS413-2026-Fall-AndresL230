@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>LAMBDA Studio</title>
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/studio/app.css">
 </head>
 <body>
   <main class="page">
@@ -13,16 +13,25 @@
         <h1>LAMBDA Studio</h1>
         <p class="muted">Save LAMBDA programs and test collections, and run them against LAMBDA3.</p>
       </div>
-      <div class="pills" aria-label="Service status">
-        <span id="pill-db" class="pill" data-state="unknown">Database: checking…</span>
-        <span id="pill-lambda" class="pill" data-state="unknown">LAMBDA3: checking…</span>
+      <div class="head-side">
+        <div id="account-bar" class="account" aria-label="Account">
+          <span id="account-status" class="muted">Checking sign-in…</span>
+          <button id="account-signin" class="primary" type="button" hidden>Sign in again</button>
+          <button id="account-password" type="button" hidden>Change password</button>
+          <button id="account-signout" type="button" hidden>Sign out</button>
+        </div>
+        <div class="pills" aria-label="Service status">
+          <span id="pill-db" class="pill" data-state="unknown">Database: checking…</span>
+          <span id="pill-lambda" class="pill" data-state="unknown">LAMBDA3: checking…</span>
+        </div>
       </div>
     </header>
 
-    <p id="memory-note" class="note">
-      <strong>Memory only:</strong> saved programs and test collections live in the database
-      service's memory. They are <strong>erased when that service stops or restarts</strong>,
-      and there is no other copy.
+    <p id="about-note" class="note info">
+      This app manages its own accounts, passwords and sessions. Your saved programs and
+      collections are stored in a database on this server, survive restarts, and can be
+      recovered from the documented backup. Signing out or a server restart ends your session;
+      unsaved edits stay in this page.
     </p>
     <div id="service-banner" role="alert" hidden></div>
 
@@ -155,6 +164,66 @@
       </div>
     </section>
   </main>
-  <script type="module" src="/static/main.js"></script>
+
+  <!-- Shown by AuthAdapter.requireSignIn() when a request gets 401. Modal, on
+       this page: nothing navigates, so unsaved edits stay in the editors. -->
+  <dialog id="reauth-dialog" aria-labelledby="reauth-title">
+    <form id="reauth-form" class="auth-form">
+      <h2 id="reauth-title">Sign in again</h2>
+      <p>Your session expired. Sign in again to continue — your unsaved changes are kept.</p>
+      <label class="stack">Username
+        <input id="reauth-username" name="username" type="text" autocomplete="username" readonly
+               aria-describedby="reauth-username-hint">
+      </label>
+      <p id="reauth-username-hint" class="hint">
+        This page's work belongs to this account, so you can only sign back in as it here.
+        To use a different account, use “Switch account” (unsaved edits in this page are lost).
+      </p>
+      <label class="stack">Password
+        <input id="reauth-password" name="password" type="password" autocomplete="current-password"
+               required aria-describedby="reauth-password-error">
+      </label>
+      <p id="reauth-password-error" class="field-error" hidden></p>
+      <p id="reauth-message" class="message" role="alert" hidden></p>
+      <div class="row">
+        <button id="reauth-submit" class="primary" type="submit">Sign in</button>
+        <button id="reauth-cancel" type="button">Not now</button>
+        <button id="reauth-switch" type="button" class="quiet">Switch account…</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="password-dialog" aria-labelledby="password-title">
+    <form id="password-form" class="auth-form">
+      <h2 id="password-title">Change password</h2>
+      <!-- For password managers: which account this password belongs to. -->
+      <input id="password-username" name="username" type="text" autocomplete="username"
+             readonly hidden>
+      <label class="stack">Current password
+        <input id="password-current" name="current_password" type="password"
+               autocomplete="current-password" required aria-describedby="password-current-error">
+      </label>
+      <p id="password-current-error" class="field-error" hidden></p>
+      <label class="stack">New password
+        <input id="password-new" name="new_password" type="password" autocomplete="new-password"
+               required aria-describedby="password-new-hint password-new-error">
+      </label>
+      <p id="password-new-hint" class="hint" aria-live="polite"></p>
+      <p id="password-new-error" class="field-error" hidden></p>
+      <label class="stack">Confirm new password
+        <input id="password-confirm" name="confirm" type="password" autocomplete="new-password"
+               required aria-describedby="password-confirm-error">
+      </label>
+      <p id="password-confirm-error" class="field-error" hidden></p>
+      <p class="hint">Changing it signs out every other browser or device using this account.</p>
+      <p id="password-message" class="message" role="alert" hidden></p>
+      <div class="row">
+        <button id="password-submit" class="primary" type="submit">Change password</button>
+        <button id="password-cancel" type="button">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/studio/main.js"></script>
 </body>
 </html>
