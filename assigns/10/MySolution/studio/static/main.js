@@ -17,6 +17,7 @@ import { Lambda3Adapter } from "./lambda3.js";
 import { ProgramsView } from "./programs.js";
 import { CollectionsView } from "./collections.js";
 import { FormFeedback, busy, passwordCounter } from "./authforms.js";
+import { renderPresentation } from "./presentation.js";
 
 const HEALTH_EVERY_MS = 5000;
 
@@ -316,3 +317,17 @@ async function start() {
 }
 
 start();
+
+// ---------------------------------------------------------- presentation
+// The header link opens the video in a popup on this page, so nothing
+// navigates away from unsaved edits. Closing the popup removes the player,
+// which stops playback.
+$("presentation-link").addEventListener("click", (event) => {
+  const dialog = $("presentation-dialog");
+  if (typeof dialog.showModal !== "function") return; // fall back to /presentation
+  event.preventDefault();
+  renderPresentation($("presentation-body"));
+  dialog.showModal();
+});
+$("presentation-close").addEventListener("click", () => $("presentation-dialog").close());
+$("presentation-dialog").addEventListener("close", () => $("presentation-body").replaceChildren());
