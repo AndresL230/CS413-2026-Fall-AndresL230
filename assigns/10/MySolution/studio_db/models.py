@@ -1,11 +1,23 @@
 """Immutable records and their JSON representations.
 
 Records are never modified in place. An update builds a new object with
-dataclasses.replace() and swaps it into the store. List snapshots can
+dataclasses.replace() and writes it to the store. List snapshots can
 therefore hold plain references and still show the captured state.
+
+Records carry no owner field: ownership is a storage concern (the store's
+owner-scoped operations), and representations stay as in Assign09.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Account:
+    id: str  # "usr_" + 16 lowercase hex
+    username: str  # trimmed, as entered (display form)
+    username_key: str  # lowercase of username (unique)
+    verifier: str = field(repr=False)  # full Argon2 PHC string; never printed
+    created_at: str  # UTC ISO with ms + Z
 
 
 @dataclass(frozen=True)
