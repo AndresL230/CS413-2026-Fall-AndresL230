@@ -69,7 +69,7 @@ flowchart LR
 
   subgraph AUTH["studio_auth: no Flask, no SQL"]
     AS["AuthService service.py<br/>register, login, logout, me, change_password"]
-    PW["Hasher passwords.py<br/>Argon2id, dummy_verify, needs_rehash"]
+    PW["Hasher passwords.py<br/>Argon2id, dummy_verify, rehash (only upward)"]
     SS["SessionStore sessions.py<br/>SHA-256 keyed sessions, anonymous CSRF contexts"]
     TH["Throttle throttle.py<br/>account+client key, client key"]
   end
@@ -186,7 +186,7 @@ Captured `/rpc` exchanges for each outcome are in §4.11.
 | --- | --- | --- |
 | **SQLite** (one file, `STRICT` tables, WAL, `synchronous=FULL`, `foreign_keys=ON`, `busy_timeout=5000`; `schema.py:22 PRAGMAS`) | Embedded, so there is no database server to run. Full ACID transactions: `BEGIN IMMEDIATE` makes check-then-write atomic. WAL lets readers run during a write. The online backup API makes a consistent copy while the server runs. Constraints (foreign keys, `UNIQUE`, `CHECK`) back up the service rules. | One writer at a time: writes are serialized, and a lock held longer than 5 s gives `500`. One host only. Access control is just file permissions, so the file is created 0600 in a 0700 directory (`_prepare_private_file`, sqlite_store.py:39). |
 | **In-memory sessions** keyed by SHA-256 (`SessionStore`, sessions.py:59) | Revocation is immediate: a dict `pop`. Session material never reaches the database, so no backup can leak or revive a session, and restore needs no session cleanup. Simple to reason about under one lock. | A restart signs everyone out (shown in §3.8). Only one process can serve, so no horizontal scaling. Memory is bounded only by purging every 60 s. |
-| **Argon2id m=19456 KiB, t=2, p=1** (`AuthConfig`, studio_auth/service.py:54; floors enforced in `config.py:144-145` with `minimum=2` / `minimum=19456`) | The minimum the assignment allows, and the OWASP baseline for Argon2id. About 12 ms per hash on the development machine (README benchmark). The captured login round trips take about 15 ms in total (§2.7). Memory-hard, so guessing on GPUs or ASICs is expensive if the verifier file leaks. | Higher settings cost more CPU per login and give a bigger denial-of-service target. They can be raised through `STUDIO_ARGON2_*`; existing verifiers are re-hashed on the next sign-in (`needs_rehash`, passwords.py:126). |
+| **Argon2id m=19456 KiB, t=2, p=1** (`AuthConfig`, studio_auth/service.py:54; floors enforced in `config.py:144-145` with `minimum=2` / `minimum=19456`) | The minimum the assignment allows, and the OWASP baseline for Argon2id. About 12 ms per hash on the development machine (README benchmark). The captured login round trips take about 15 ms in total (§2.7). Memory-hard, so guessing on GPUs or ASICs is expensive if the verifier file leaks. | Higher settings cost more CPU per login and give a bigger denial-of-service target. They can be raised through `STUDIO_ARGON2_*`; weaker existing verifiers are re-hashed on the next sign-in, never downward (`Hasher.rehash`, passwords.py:127). |
 | **Rate limits**: login T=5 per (username, client) and T=20 per client; register 5 / 10; password change 5 / 20. Backoff `30 s·2^(n−T)`, capped at 900 s (throttle.py:42 `_block_end`) | Stops online guessing without letting an attacker lock out a victim: the account key includes the client address (§2.7). Failures only are counted for login, so a legitimate user is unaffected. Blocks are short and decay after 900 s. | Guessing one account from many addresses is limited only per address. Behind a proxy every client shares one address. State is lost on restart (shown in §3.8). |
 | **Single origin, loopback by default** (`config.py:153 Settings.validate`) | One origin means the browser never makes a cross-origin request and no CORS headers are ever sent. `SameSite=Strict` cookies always flow, and the Origin check can be an exact string match. On loopback, plain-HTTP cookies without `Secure` never leave the machine. | No HTTPS locally. The server **refuses to start** on a non-loopback host unless `STUDIO_SECURE_COOKIES=1`, which switches to `__Host-` cookie names and `Secure`. A TLS tunnel in front of a loopback bind cannot be detected, so the operator must set that flag. |
 
@@ -209,14 +209,14 @@ Route `routes.py:322 auth_register`, logic in
    studio_auth/service.py:111–133): unknown fields, then `username`, then
    `password`. The password is NFC-normalized first, then checked for
    `too_long` (> 256 code points) **before** anything is hashed
-   (`check_too_long`, passwords.py:40).
+   (`check_too_long`, passwords.py:41).
 4. Throttle, `check_and_count` (throttle.py:71): **every** attempt that gets
    this far counts, because outcomes are hidden. Keys are
    `("reg-acct", trimmed-lowercased-name[:64], client_ip)` (T=5) and
    `("reg-ip", client_ip)` (T=10).
-5. `parse_username` (passwords.py:72) trims and checks
+5. `parse_username` (passwords.py:73) trims and checks
    `[A-Za-z0-9][A-Za-z0-9_-]{2,31}`. It returns the display spelling and the
-   lowercase key. Then `check_policy` (passwords.py:50).
+   lowercase key. Then `check_policy` (passwords.py:51).
 6. The password is hashed **in every case**, even if the name is taken, so a
    taken name costs the same time as a free one. Then
    `create_account` (sqlite_store.py:398) runs one `INSERT`. The
@@ -271,16 +271,16 @@ Route `routes.py:332 auth_login`, logic in
    `("login-ip", ip)` (T=20). Nothing is counted yet.
 3. If the username is well formed, `find_by_username_key(lowercase)` looks
    it up. If there is no account (or the name is malformed),
-   `Hasher.dummy_verify` (passwords.py:118) runs one full Argon2id verify
+   `Hasher.dummy_verify` (passwords.py:119) runs one full Argon2id verify
    against a verifier precomputed at startup with the same parameters
-   (passwords.py:98). Otherwise `Hasher.verify` (passwords.py:103) runs, and
+   (passwords.py:99). Otherwise `Hasher.verify` (passwords.py:104) runs, and
    it **fails closed**: any `VerificationError`, `InvalidHashError`, or
    unexpected exception returns `False` and is logged with the account ID
    only.
 4. Failure: `record_failure` on both keys, then the same
    `401 invalid_credentials`.
-5. Success: if `needs_rehash` reports old parameters, the verifier is
-   re-hashed and saved before the session is created (a storage error here
+5. Success: if `Hasher.rehash` finds the stored verifier weaker than the
+   configuration, the stronger verifier it returns is saved before the session is created (a storage error here
    becomes `500`). `SessionStore.create(revoke_session_id=presented)`
    (sessions.py:131) first drops any session presented with the request
    (session-fixation defense), then stores the new record under
@@ -317,7 +317,7 @@ HTTP/1.1 403 FORBIDDEN
 ### 2.3 Current user and sign-out
 
 - **Me**, `routes.py:352 auth_me` → `require_session()` (refreshes
-  `last_activity`) → `AuthService.me` (studio_auth/service.py:298). If the
+  `last_activity`) → `AuthService.me` (studio_auth/service.py:299). If the
   account row has disappeared (for example after an operator restore of an
   older backup), the session is revoked and the answer is `401`.
 - **Sign-out**, `routes.py:343 auth_logout`: session, then Origin, then
@@ -347,7 +347,7 @@ HTTP/1.1 401 UNAUTHORIZED
 ### 2.4 Password change
 
 Route `routes.py:357 auth_password`, logic in
-`studio_auth/service.py:305 change_password`. The order is session → Origin
+`studio_auth/service.py:306 change_password`. The order is session → Origin
 → CSRF → body (8 KiB) → shape → throttle (`("pw-acct", user_id, ip)` T=5,
 `("pw-ip", ip)` T=20) → new-password policy, with this account's username
 as a blocklist word → verify `current_password` → `update_verifier` (its
@@ -397,9 +397,9 @@ parameters in PHC format.
 
 ### 2.5 Usernames: normalization, uniqueness, generic responses
 
-- **Normalization** (`parse_username`, passwords.py:72): surrounding
+- **Normalization** (`parse_username`, passwords.py:73): surrounding
   whitespace is trimmed. The trimmed value must match
-  `USERNAME_RE` (passwords.py:24): 3–32 ASCII letters, digits, `_` and `-`,
+  `USERNAME_RE` (passwords.py:25): 3–32 ASCII letters, digits, `_` and `-`,
   starting with a letter or digit. The display `username` keeps the
   spelling given at registration; `username_key` is `.lower()`. ASCII-only
   names avoid Unicode confusables and case-folding surprises in the key.
@@ -435,15 +435,15 @@ parameters in PHC format.
 
 | Step | Code | Rule |
 | --- | --- | --- |
-| NFC | `normalize`, passwords.py:35 | `unicodedata.normalize("NFC", ...)`, never trimmed. Applied to every password field (login and current password too), so a composed `é` and a decomposed `é` are the same password. |
-| Too long | `check_too_long`, passwords.py:40 | > 256 code points after NFC → `400 too_long`. Runs at the body-shape step, before throttling and hashing, so a megabyte password cannot burn Argon2 time. |
-| Too short | `check_policy`, passwords.py:50 | < 15 code points → `too_short`. No composition rules. |
-| Characters | `_BAD_CHARS_RE`, passwords.py:32 | NUL and lone surrogates → `invalid_characters`. |
+| NFC | `normalize`, passwords.py:36 | `unicodedata.normalize("NFC", ...)`, never trimmed. Applied to every password field (login and current password too), so a composed `é` and a decomposed `é` are the same password. |
+| Too long | `check_too_long`, passwords.py:41 | > 256 code points after NFC → `400 too_long`. Runs at the body-shape step, before throttling and hashing, so a megabyte password cannot burn Argon2 time. |
+| Too short | `check_policy`, passwords.py:51 | < 15 code points → `too_short`. No composition rules. |
+| Characters | `_BAD_CHARS_RE`, passwords.py:33 | NUL and lone surrogates → `invalid_characters`. |
 | Blocklist | `is_blocklisted`, blocklist.py:69 | (1) the NFC-casefolded password is in `common_passwords.txt`; (2) after case folding and stripping digits, whitespace, punctuation, and symbols, the rest is made only of the words `username`, `lambda`, `lambda3`, `studio`, `lambdastudio`, `cs413`, `password` (`_composed_of`, a word-break DP, blocklist.py:53); (3) one repeated character. |
-| Hash | `Hasher.hash`, passwords.py:100 | argon2-cffi `PasswordHasher(type=Type.ID)`; the stored verifier is the PHC string (algorithm, version, m, t, p, salt, hash). |
-| Verify | `Hasher.verify`, passwords.py:103 | Library verify; all errors return `False` (fail closed). |
-| Dummy verify | `Hasher.dummy_verify`, passwords.py:118 | Verifies against a verifier made at startup with the same parameters. Always `False`. |
-| Rehash | `needs_rehash`, passwords.py:126; used at studio_auth/service.py:284 | After a successful sign-in, a verifier whose parameters differ from the current configuration is replaced in the same request. A verifier that verified but cannot be parsed also counts as needing a rehash. |
+| Hash | `Hasher.hash`, passwords.py:101 | argon2-cffi `PasswordHasher(type=Type.ID)`; the stored verifier is the PHC string (algorithm, version, m, t, p, salt, hash). |
+| Verify | `Hasher.verify`, passwords.py:104 | Library verify; all errors return `False` (fail closed). |
+| Dummy verify | `Hasher.dummy_verify`, passwords.py:119 | Verifies against a verifier made at startup with the same parameters. Always `False`. |
+| Rehash | `Hasher.rehash`, passwords.py:127; used at studio_auth/service.py:284 | Only upward. After a successful sign-in, a verifier that is weaker than the configuration in some respect (not Argon2id, older version, lower t or m, shorter salt or hash) is replaced in the same request, using the larger of the stored and configured value for each cost. A verifier equal or stronger in every respect is kept, even if its parameters differ; parallelism alone never triggers a re-hash. A verifier that verified but cannot be parsed is kept. |
 
 Captured on 2026-12-13 from this code: registering `carol` with
 `password12345678` gives `400`, problem `blocklisted` (rule 2:
@@ -1863,7 +1863,7 @@ behavior on a live server and do not replace the automated runs.
 | **Origin check** | `check_origin`, origin.py:6 | The token would be the only barrier for every unsafe route, so a token obtained any other way (pasted into a bug report, read by a malicious browser extension) would be enough for a cross-site write. The Origin check rejects every foreign page whether or not it holds a token, and it rejects a missing or `null` Origin. On `/rpc`, which has no token, it is the only request-level check besides the `application/json` media-type rule. |
 | **Ownership scoping** | `owner()` + `WHERE ... AND owner_id = ?` | Any signed-in user could read, overwrite, or delete another user's programs by ID (IDOR). Different `404`/`409` answers would confirm which IDs exist; cross-account cursors would page through someone else's snapshot; uniqueness and capacity would leak across accounts. |
 | **One transaction per mutation** | `Database.transaction(write=True)` | Check-then-write races: two saves with the same `If-Match` could both pass the revision check and silently lose one update. Two creates could both pass the capacity or uniqueness check. A crash between the collection UPDATE and the case INSERTs would leave a collection whose revision moved but whose cases are half-written (§3.7 shows the opposite outcome). |
-| **Argon2id + dummy verify** | `Hasher`, passwords.py:89 | Plain or fast hashes (SHA-256) let a leaked database or backup be cracked at billions of guesses per second. Without the dummy verify, an unknown username would answer in about 0 ms instead of about 15 ms, turning the login form into a username oracle despite the generic message. |
+| **Argon2id + dummy verify** | `Hasher`, passwords.py:90 | Plain or fast hashes (SHA-256) let a leaked database or backup be cracked at billions of guesses per second. Without the dummy verify, an unknown username would answer in about 0 ms instead of about 15 ms, turning the login form into a username oracle despite the generic message. |
 | **Cursor binding to owner and list** | `SnapshotRegistry.resolve`, snapshots.py:103 | A cursor that leaked (logs, a shared URL) would page through another account's programs from a snapshot. Without the kind check, a programs cursor sent to collections could return mismatched records. |
 | **Evaluator timeout and killable worker** | `run_interpretation`, worker.py:72 | One `fix f(x) => f(x)`-style or exponential program would occupy a server thread and a CPU indefinitely. A few such requests would exhaust the threaded server (denial of service), and a thread cannot be killed in Python. Deep recursion would crash the server process itself instead of a disposable worker. |
 | **Throttle** | `Throttle`, throttle.py | Unlimited online guessing at about 15 ms per attempt (roughly 65 attempts per second per connection). With an account-only key, an attacker could lock any user out. |

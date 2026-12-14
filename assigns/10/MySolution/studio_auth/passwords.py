@@ -9,7 +9,8 @@ import re
 import secrets
 import unicodedata
 
-from argon2 import PasswordHasher, Type
+from argon2 import PasswordHasher, Type, extract_parameters
+from argon2.low_level import ARGON2_VERSION
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
 from studio_db.errors import InvalidRequest
@@ -123,8 +124,39 @@ class Hasher:
             pass
         return False
 
-    def needs_rehash(self, verifier):
+    def rehash(self, verifier, nfc_password):
+        """A new verifier if the stored one is weaker than the configuration, else None.
+
+        Re-hashing only ever goes up. A verifier is re-hashed when it is below the
+        configured parameters in some respect (not Argon2id, an older Argon2 version,
+        a lower time cost, less memory, a shorter salt or hash). The new verifier
+        uses, for each cost, the larger of the stored and configured values, so a
+        stored verifier that is stronger in one dimension never loses that strength.
+        A verifier that is equal or stronger in every respect is left alone, even if
+        its parameters differ from the configuration. Parallelism is not a strength
+        measure here: a different p alone never triggers a re-hash.
+        """
         try:
-            return self._ph.check_needs_rehash(verifier)
-        except Exception:  # noqa: BLE001 - a verifier that verified but cannot be parsed
-            return True
+            p = extract_parameters(verifier)
+        except Exception:  # noqa: BLE001 - verified but unparseable: keep it, never guess
+            return None
+        cur = self._ph
+        weaker = (
+            p.type is not Type.ID
+            or p.version < ARGON2_VERSION
+            or p.time_cost < cur.time_cost
+            or p.memory_cost < cur.memory_cost
+            or p.salt_len < cur.salt_len
+            or p.hash_len < cur.hash_len
+        )
+        if not weaker:
+            return None
+        stronger = PasswordHasher(
+            time_cost=max(p.time_cost, cur.time_cost),
+            memory_cost=max(p.memory_cost, cur.memory_cost),
+            parallelism=cur.parallelism,
+            hash_len=max(p.hash_len, cur.hash_len),
+            salt_len=max(p.salt_len, cur.salt_len),
+            type=Type.ID,
+        )
+        return stronger.hash(_to_bytes(nfc_password))

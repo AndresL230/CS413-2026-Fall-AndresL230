@@ -382,9 +382,15 @@ does not contain your username".
   unsupported stored verifier fails closed: sign-in returns the same `401
   invalid_credentials` as a wrong password, and the event is logged without
   the verifier.
-- After a successful sign-in, a verifier whose stored Argon2 parameters
-  differ from the current configuration (argon2-cffi `check_needs_rehash`)
-  is re-hashed with the current parameters and saved in the same request.
+- Re-hashing only ever strengthens a verifier. After a successful sign-in,
+  if the stored verifier is weaker than the current configuration in any
+  respect (not Argon2id, an older Argon2 version, a lower time cost, less
+  memory, or a shorter salt or hash), it is re-hashed and saved in the same
+  request. The new verifier uses, for each cost, the larger of the stored and
+  configured values, so no cost ever goes down. A verifier that is equal to
+  or stronger than the configuration in every respect is left unchanged,
+  even when its parameters differ (for example after the configuration is
+  lowered). A different parallelism alone never causes a re-hash.
 - Verifiers are never returned by any endpoint and never logged. Passwords,
   session IDs, and CSRF tokens are never logged either.
 
@@ -697,8 +703,8 @@ Success:
 
 with a `Set-Cookie` for the new session and a clearing `Set-Cookie` for the
 anonymous CSRF context cookie. Any session presented with the request is
-revoked (§6.4). If the stored verifier uses different Argon2 parameters, it is
-re-hashed and saved in the same request (§5.4).
+revoked (§6.4). If the stored verifier is weaker than the current Argon2
+configuration, it is re-hashed upward and saved in the same request (§5.4).
 
 Statuses: `200`; `400 invalid_request` (problems `malformed`,
 `unknown_field`, `required`, `type`, `too_long`); `401 invalid_credentials`;

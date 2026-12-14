@@ -281,9 +281,10 @@ class AuthService:
             self._throttle.record_failure(keys)
             raise InvalidCredentials()
 
-        if self._hasher.needs_rehash(account.verifier):
-            self._accounts.update_verifier(account.id, self._hasher.hash(password))
-            log.info("password verifier for account %s re-hashed with current parameters",
+        upgraded = self._hasher.rehash(account.verifier, password)
+        if upgraded is not None:
+            self._accounts.update_verifier(account.id, upgraded)
+            log.info("password verifier for account %s re-hashed with stronger parameters",
                      account.id)
 
         raw, csrf = self._sessions.create(account.id, revoke_session_id=presented_session_id)
