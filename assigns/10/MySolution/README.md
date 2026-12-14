@@ -584,8 +584,9 @@ From `MySolution/`:
 
 The suite uses the Flask test client against a real app: every test app gets
 its own temporary SQLite database, the real authentication layer and real
-Argon2id hashing. Test-only helpers (fake clocks, small limits) are listed in
-`tests/conftest.py` and marked `# TEST-ONLY HELPER`. The files are grouped by
+Argon2id hashing. Test-only helpers (fake clocks, small limits, injected
+crash points) are marked `TEST-ONLY HELPER` where they are used and are
+listed in [TESTING.md](TESTING.md#test-only-helpers). The files are grouped by
 number:
 
 | Files | What they cover |

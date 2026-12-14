@@ -188,6 +188,32 @@ through uv, ran the Assign07 suite (160 passed) and the browser end-to-end
 script (17/17), and re-measured the Argon2 benchmark. Test results for the
 whole suite are in `TESTING.md`, not here.
 
+What came back, and what the lead did with it:
+
+- **Converted suite:** 263 tests pass signed in. The agent also checked that
+  the concurrency tests depend on `BEGIN IMMEDIATE`: on a throwaway copy with
+  a plain `BEGIN`, all 22 failed. No tests were deleted.
+- **Auth tests (`test_10`–`test_14`, 384 tests):** no app bugs found. They
+  noted that re-hashing fires on any parameter difference, not only older
+  ones; API.md was corrected to say that.
+- **Ownership, persistence, crash and CLI tests (`test_20`–`test_24`, 221
+  tests):** no app bugs found. The crash tests kill a child process inside
+  an open write transaction and compare every table afterwards.
+- **Integration tests (`test_09`, `test_30`, 21 tests):** the agent deleted
+  the Assign09 `studio_walkthrough.py`, which drove the removed proxy. That
+  dropped some UI checks (unsaved marker, conflict box, case edit and
+  delete), so the lead added them to `tests/e2e_browser.mjs` (now 24
+  steps). The agent also found that the script could leave `server.py`
+  running if Chromium failed to start; the lead fixed that.
+- **Documents:** the README and explanation agents each listed places where
+  API.md did not match the running code (Werkzeug's `Expires` attribute next
+  to `Max-Age`, the full restore validation, the session record fields, 204
+  responses carrying an HTML `Content-Type`, the `/rpc` 403 missing security
+  headers). The lead fixed the document in the first three cases and the
+  code in the last two.
+- The lead re-ran each agent's tests before committing them, then ran the
+  whole suite once at the end. The results are in `TESTING.md`.
+
 ## Commits
 
 All on `main`:
@@ -203,9 +229,15 @@ All on `main`:
 | `315eadf` | Studio front end |
 | `1f6218f` | Database file permissions |
 | `dfb7a1c` | End-to-end script and test fixtures |
+| `4114606` | Studio and LAMBDA3 integration tests |
+| `56dfafb` | Assign09 suite converted to signed-in, per-account requests |
+| `b31aec7` | Browser run covers conflicts, unsaved marker, case edit and delete |
+| `4dd3b9b` | README, this file, API.md corrections |
+| `4c36a5b` | Ownership, restart, crash recovery and admin CLI tests |
+| `bc4f472` | Registration, login, session, CSRF/Origin, throttle and log tests |
+| `6da36a8` | EXPLANATION.md; 204 and `/rpc` 403 header fixes |
 
-Phase 4 commits (tests and documents) are added as each piece lands;
-`git log -- assigns/10` has the complete list.
+The last commit adds `TESTING.md` with the final run's results.
 
 ## What I decided and reviewed
 
