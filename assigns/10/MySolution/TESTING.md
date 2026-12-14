@@ -15,14 +15,20 @@ database, or LAMBDA3 unless it says so (see "Test-only helpers" below).
 
 ## Observed results of the final run
 
-Run on 2026-12-13 against commit `6da36a8`, on Linux (WSL2):
+Run on 2026-12-14 against commit `d48bff9` (the code is unchanged in the
+later commits, which only touch documents and add the slide deck), on
+CachyOS Linux:
 
 | Run | Environment | Result |
 | --- | --- | --- |
-| `.venv/bin/python -m pytest` | Python 3.14.10, pytest 9.2.0, Node 22.23.5, Chromium from the Playwright cache | **889 passed, 0 failed, 0 skipped** in 104 s |
+| `.venv/bin/python -m pytest` | Python 3.14.10, pytest 9.2.0, Node 26.13.1, Chromium from the Playwright cache | **998 passed, 0 failed, 0 skipped** in 82 s |
 | `node tests/e2e_browser.mjs` | same | **24/24 steps passed**, exit 0 |
 | `cd Assig07 && ../.venv/bin/python -m pytest` | same | **160 passed** in 5 s |
-| `uv run --python 3.12 --no-project --with-requirements requirements.txt python -m pytest -q` | Python 3.12.16 (spec minimum), via uv | **889 passed, 0 failed, 0 skipped** in 106 s (this includes the browser run and `test_09`, whose servers ran on 3.12) |
+| `uv run --python 3.12 --no-project --with-requirements requirements.txt python -m pytest -q` | Python 3.12.13 (spec minimum is 3.12), via uv | **998 passed, 0 failed, 0 skipped** in 81 s (this includes the browser run and `test_09`, whose servers ran on 3.12) |
+
+The earlier final run (2026-12-13, commit `6da36a8`, Linux on WSL2) had 889
+tests. The 109 added since then are exactly the two new modules,
+`test_15_rehash_direction.py` and `test_16_deployment_settings.py`.
 
 Nothing was skipped in the final run. The integration and browser tests skip
 cleanly (they do not fail) when `node`, `tests/node_modules/playwright-core`,
@@ -47,13 +53,15 @@ paths were checked separately by taking each prerequisite away.
 | `test_12_sessions.py` | cookie flags, rotation, expiry, logout, password-change revocation, restart, uniform 401 | 31 |
 | `test_13_csrf_origin.py` | CSRF and Origin on every unsafe route, anonymous token lifecycle, `/rpc` Origin rule | 185 |
 | `test_14_throttle_and_logs.py` | throttling and expiry, log capture, log redaction | 47 |
+| `test_15_rehash_direction.py` | re-hash on sign-in only ever strengthens a verifier | 9 |
+| `test_16_deployment_settings.py` | HTTPS deployment settings, client-IP header (CF-Connecting-IP) trusted only from loopback, waitress `server.py` | 100 |
 | `test_20_route_protection.py` | every library route requires a session | 100 |
 | `test_21_ownership_isolation.py` | cross-account isolation, cursors, snapshots, uniqueness, capacity | 62 |
 | `test_22_restart_and_durability.py` | restart, COMMIT failure, races, no verifier in any response | 17 |
 | `test_23_crash_recovery.py` (+ `crash_child.py`) | process killed mid-transaction | 17 |
 | `test_24_admin_cli.py` | `python -m studio_db.admin` check, backup, restore; file modes | 25 |
 | `test_30_e2e_browser.py` | wraps `e2e_browser.mjs` (headless Chromium) | 6 |
-| **Total** | | **889** |
+| **Total** | | **998** |
 
 ## Spec items → tests
 

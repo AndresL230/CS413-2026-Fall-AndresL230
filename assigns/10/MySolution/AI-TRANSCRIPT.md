@@ -3,8 +3,10 @@
 AI was used for almost all of this assignment. Claude Code wrote the
 contract, the code, the tests and the documents. I directed the work phase by
 phase, made the design decisions listed below, and reviewed the results
-between phases. All of the work happened in one Claude Code session on
-2026-12-13, the due date.
+between phases. The build happened in one Claude Code session on
+2026-12-13, the due date. The public deployment and its checks followed in
+later sessions on 2026-12-14 (Phase 5). After that I reviewed the whole
+submission myself (see "What I decided and reviewed").
 
 This file covers Assign10 only. The Assign09 transcript is in
 `assigns/09/MySolution/AI-TRANSCRIPT.md`.
@@ -236,8 +238,39 @@ All on `main`:
 | `4c36a5b` | Ownership, restart, crash recovery and admin CLI tests |
 | `bc4f472` | Registration, login, session, CSRF/Origin, throttle and log tests |
 | `6da36a8` | EXPLANATION.md; 204 and `/rpc` 403 header fixes |
+| `5da680d` | `TESTING.md` from the final run; README and this file updated |
+| `e5af8f7` | No fixed test passwords; every password is generated per run |
+| `068411b` | Re-hash on sign-in only ever strengthens a verifier (`test_15`) |
+| `6831a3f`, `9ed8e8b` | Presentation link in the studio header, popup and public `/presentation` page |
+| `0a2a967` | Tunnel credentials, certificates and env files kept out of git |
+| `29ccc2c` | Served with waitress; per-visitor throttle keys behind the tunnel (`test_16`) |
+| `dc62afd` | Strong ETags behind Cloudflare (`Cache-Control: no-transform`) |
+| `091a46b` | `deploy/run-public.sh`, `deploy/public_check.py`, README "Public deployment" |
+| `d48bff9` | `TESTING.md`: public deployment checks |
 
-The last commit adds `TESTING.md` with the final run's results.
+The commits after `5da680d` are summarized from their commit messages and
+Phase 5; the last commits add the re-run results, the final slide deck and
+this file's review section.
+
+## Phase 5: public deployment (2026-12-14)
+
+Claude Code prepared the deployment (the commits from `e5af8f7` to
+`091a46b` above) and left a written handoff listing the remaining steps.
+In a later session it picked up that handoff:
+
+- I installed `cloudflared` and ran `cloudflared tunnel login` myself (both
+  needed my password or my browser).
+- Claude Code created the named tunnel `lambda-studio`, routed
+  `lambda.andresl.dev` to it, wrote and validated the tunnel config in
+  `~/.cloudflared/` (outside the repository), and started
+  `deploy/run-public.sh`.
+- It ran `deploy/public_check.py` against the public URL (31 PASS, 0 FAIL),
+  then the two-phase restart check (6 PASS, 0 FAIL), and had a web-fetch
+  service on another network load `/signin`, health and an
+  unauthenticated `/api/v1/programs` (200, 200, 401). The results are in
+  `TESTING.md`, "Public deployment checks".
+- It re-ran the full suite at the current commit on Python 3.14 and 3.12
+  and updated the results table in `TESTING.md`.
 
 ## What I decided and reviewed
 
@@ -250,13 +283,20 @@ The last commit adds `TESTING.md` with the final run's results.
 - I asked for this test and documentation phase and a final full run and
   push.
 
-That is the full list. The verification described in the phases above was
-run by the AI, not by me. My own review of the final code is still to do
-(next section).
+The verification described in Phases 1–4 was run by the AI. After the
+build and the deployment, **I reviewed the whole submission myself**: all of
+the code (`studio_auth/`, `studio_db/`, `server.py`, the studio front end in
+`studio/static/`, the `Assig07/` copy and the `deploy/` scripts), all of the
+tests, and all of the documents (`README.md`, `API.md`, `openapi.yaml`,
+`EXPLANATION.md`, `TESTING.md` and this file).
+
+I also updated the slide deck after the deployment went live, so it shows
+the current test count and the public deployment. It is
+`LAMBDA-studio-Assign10-presentation.pdf` in this folder.
 
 ## What I still have to do myself
 
-- Review the final code and documents personally, so I can explain and
-  defend every part of them.
-- Prepare the slides.
-- Prepare and give the presentation and live walkthrough.
+- Give the presentation and live walkthrough.
+- Do the phone check over mobile data (register, sign in, save) and record
+  it in `TESTING.md`.
+- Keep `deploy/run-public.sh` running during the review window.
