@@ -1,0 +1,304 @@
+openapi: 3.1.0
+info:
+  title: LAMBDA-studio In-Memory Database API
+  version: 1.0.0
+  description: Process-local REST service for programs and test collections.
+servers:
+  - url: http://127.0.0.1:5000
+paths:
+  /api/v1/health:
+    get:
+      operationId: health
+      responses:
+        '200':
+          description: Service health
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Health'}
+  /api/v1/programs:
+    get:
+      operationId: listPrograms
+      parameters: [{$ref: '#/components/parameters/Limit'}, {$ref: '#/components/parameters/Cursor'}]
+      responses:
+        '200':
+          description: Snapshot page of programs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Program'}}
+                  next_cursor: {type: [string, 'null']}
+        '400': {$ref: '#/components/responses/ApiError'}
+    post:
+      operationId: createProgram
+      requestBody: {$ref: '#/components/requestBodies/ProgramInput'}
+      responses:
+        '201':
+          description: Created program
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {type: object, required: [program], properties: {program: {$ref: '#/components/schemas/Program'}}}
+        '400': {$ref: '#/components/responses/ApiError'}
+        '409': {$ref: '#/components/responses/ApiError'}
+        '413': {$ref: '#/components/responses/ApiError'}
+  /api/v1/programs/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getProgram
+      responses:
+        '200':
+          description: Program representation
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content: {application/json: {schema: {type: object, required: [program], properties: {program: {$ref: '#/components/schemas/Program'}}}}}
+        '404': {$ref: '#/components/responses/ApiError'}
+    put:
+      operationId: updateProgram
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      requestBody: {$ref: '#/components/requestBodies/ProgramInput'}
+      responses:
+        '200':
+          description: Updated program
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content: {application/json: {schema: {type: object, required: [program], properties: {program: {$ref: '#/components/schemas/Program'}}}}}
+        '409': {$ref: '#/components/responses/ApiError'}
+        '428': {$ref: '#/components/responses/ApiError'}
+    delete:
+      operationId: deleteProgram
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      responses:
+        '204': {description: Deleted}
+        '409': {$ref: '#/components/responses/ApiError'}
+        '428': {$ref: '#/components/responses/ApiError'}
+  /api/v1/collections:
+    get:
+      operationId: listCollections
+      parameters: [{$ref: '#/components/parameters/Limit'}, {$ref: '#/components/parameters/Cursor'}]
+      responses:
+        '200':
+          description: Snapshot page of collections, with ordered cases
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Collection'}}
+                  next_cursor: {type: [string, 'null']}
+    post:
+      operationId: createCollection
+      requestBody: {$ref: '#/components/requestBodies/CollectionInput'}
+      responses:
+        '201':
+          description: Created collection
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content: {application/json: {schema: {type: object, required: [collection], properties: {collection: {$ref: '#/components/schemas/Collection'}}}}}
+        '409': {$ref: '#/components/responses/ApiError'}
+  /api/v1/collections/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getCollection
+      responses:
+        '200':
+          description: Collection including ordered cases
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content: {application/json: {schema: {type: object, required: [collection], properties: {collection: {$ref: '#/components/schemas/Collection'}}}}}
+        '404': {$ref: '#/components/responses/ApiError'}
+    put:
+      operationId: updateCollectionMetadata
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      requestBody: {$ref: '#/components/requestBodies/CollectionInput'}
+      responses:
+        '200':
+          description: Updated metadata; cases and order retained
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content: {application/json: {schema: {type: object, required: [collection], properties: {collection: {$ref: '#/components/schemas/Collection'}}}}}
+        '409': {$ref: '#/components/responses/ApiError'}
+        '428': {$ref: '#/components/responses/ApiError'}
+    delete:
+      operationId: deleteCollection
+      parameters: [{$ref: '#/components/parameters/IfMatch'}]
+      responses:
+        '204': {description: Deleted collection and embedded cases}
+        '409': {$ref: '#/components/responses/ApiError'}
+        '428': {$ref: '#/components/responses/ApiError'}
+  /api/v1/collections/{id}/cases:
+    parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IfMatch'}]
+    post:
+      operationId: addCase
+      requestBody: {$ref: '#/components/requestBodies/CaseInput'}
+      responses:
+        '201':
+          description: Case appended; parent revision incremented
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content: {application/json: {schema: {type: object, required: [collection], properties: {collection: {$ref: '#/components/schemas/Collection'}}}}}
+        '409': {$ref: '#/components/responses/ApiError'}
+        '428': {$ref: '#/components/responses/ApiError'}
+  /api/v1/collections/{id}/cases/{case_id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+      - name: case_id
+        in: path
+        required: true
+        schema: {type: string, minLength: 1, maxLength: 128}
+      - {$ref: '#/components/parameters/IfMatch'}
+    put:
+      operationId: updateCase
+      requestBody: {$ref: '#/components/requestBodies/CaseInput'}
+      responses:
+        '200':
+          description: Updated case in place
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content: {application/json: {schema: {type: object, required: [collection], properties: {collection: {$ref: '#/components/schemas/Collection'}}}}}
+        '409': {$ref: '#/components/responses/ApiError'}
+        '428': {$ref: '#/components/responses/ApiError'}
+    delete:
+      operationId: deleteCase
+      responses:
+        '200':
+          description: Updated collection after removing case
+          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          content: {application/json: {schema: {type: object, required: [collection], properties: {collection: {$ref: '#/components/schemas/Collection'}}}}}
+        '409': {$ref: '#/components/responses/ApiError'}
+        '428': {$ref: '#/components/responses/ApiError'}
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 128}
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Exact strong ETag returned by the resource, such as "3".
+      schema: {type: string, pattern: '^"[1-9][0-9]*"$'}
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema: {type: string}
+  headers:
+    ETag:
+      description: Strong entity tag containing quoted decimal revision.
+      schema: {type: string, pattern: '^"[1-9][0-9]*"$'}
+  requestBodies:
+    ProgramInput:
+      required: true
+      content: {application/json: {schema: {$ref: '#/components/schemas/ProgramInput'}}}
+    CollectionInput:
+      required: true
+      content: {application/json: {schema: {$ref: '#/components/schemas/CollectionInput'}}}
+    CaseInput:
+      required: true
+      content: {application/json: {schema: {$ref: '#/components/schemas/CaseInput'}}}
+  responses:
+    ApiError:
+      description: API error
+      content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}
+  schemas:
+    Health:
+      type: object
+      required: [status, version]
+      properties:
+        status: {const: ok}
+        version: {const: '1.0'}
+      additionalProperties: false
+    ProgramInput:
+      type: object
+      required: [name, source]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 200}
+        source: {type: string, minLength: 1, maxLength: 100000}
+        description: {type: string, maxLength: 2000, default: ''}
+      additionalProperties: false
+    Program:
+      type: object
+      required: [id, name, source, description, created_at, updated_at, revision]
+      properties:
+        id: {type: string}
+        name: {type: string, minLength: 1, maxLength: 200}
+        source: {type: string, minLength: 1, maxLength: 100000}
+        description: {type: string, maxLength: 2000}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        revision: {type: integer, minimum: 1}
+      additionalProperties: false
+    CollectionInput:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 200}
+        description: {type: string, maxLength: 2000, default: ''}
+      additionalProperties: false
+    ExpectedValue:
+      type: object
+      required: [kind, value]
+      properties:
+        kind: {const: value}
+        value: {type: string, maxLength: 100000}
+      additionalProperties: false
+    ExpectedError:
+      type: object
+      required: [kind, category]
+      properties:
+        kind: {const: error}
+        category: {type: string, enum: [syntax, type]}
+      additionalProperties: false
+    Expected:
+      oneOf:
+        - {$ref: '#/components/schemas/ExpectedValue'}
+        - {$ref: '#/components/schemas/ExpectedError'}
+    CaseInput:
+      type: object
+      required: [name, source, expected]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 200}
+        source: {type: string, minLength: 1, maxLength: 100000}
+        expected: {$ref: '#/components/schemas/Expected'}
+        description: {type: string, maxLength: 2000, default: ''}
+      additionalProperties: false
+    TestCase:
+      type: object
+      required: [id, name, source, expected, description]
+      properties:
+        id: {type: string}
+        name: {type: string, minLength: 1, maxLength: 200}
+        source: {type: string, minLength: 1, maxLength: 100000}
+        expected: {$ref: '#/components/schemas/Expected'}
+        description: {type: string, maxLength: 2000}
+      additionalProperties: false
+    Collection:
+      type: object
+      required: [id, name, description, created_at, updated_at, revision, cases]
+      properties:
+        id: {type: string}
+        name: {type: string, minLength: 1, maxLength: 200}
+        description: {type: string, maxLength: 2000}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        revision: {type: integer, minimum: 1}
+        cases: {type: array, maxItems: 500, items: {$ref: '#/components/schemas/TestCase'}}
+      additionalProperties: false
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: string}
+            message: {type: string}
+            current_revision: {type: integer, minimum: 1}
+          additionalProperties: false
+      additionalProperties: false
