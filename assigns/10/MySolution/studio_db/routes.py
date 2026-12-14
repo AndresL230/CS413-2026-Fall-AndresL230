@@ -289,6 +289,11 @@ def create_app(settings=None, *, db=None, service=None, auth=None, limits=None,
     def register_page():
         return page("register.html")
 
+    @app.get("/presentation")
+    def presentation_page():
+        # Public: the project video, no session needed (site-config.js holds the URL).
+        return page("presentation.html")
+
     @app.get("/studio/<path:filename>")
     def studio_asset(filename):
         return page(filename)
