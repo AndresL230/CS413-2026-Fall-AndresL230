@@ -197,14 +197,138 @@ docstring.
 | Cookie-jar `fetch` | `studio_demo.mjs` | Stands in for the browser's cookie handling in Node; the app itself is not mocked |
 | `sys.setswitchinterval`, `os.umask(0)` | `test_22`, `test_24` | Make thread races likely; show file modes don't depend on the umask |
 
+## Public deployment checks
+
+Run on 2026-12-14 (UTC) against the live deployment at
+<https://lambda.andresl.dev>, served from commit `091a46b` by
+`deploy/run-public.sh` (waitress on `127.0.0.1:8000`, named Cloudflare tunnel
+`lambda-studio`, `cloudflared` 2026.11.2) on the development PC (CachyOS
+Linux, Python 3.14.10). Before going live, the full suite was re-run on that
+PC at the same commit: 998 passed (992 in the first run, with the 6
+`test_30_e2e_browser` tests skipped until `npm ci --prefix tests` installed
+`playwright-core`, then those 6 passed too).
+
+No credentials appear below: `deploy/public_check.py` creates throwaway
+`chk_<hex>` accounts with random passwords and prints only cookie names and
+flags, never values.
+
+### Where each check ran from
+
+| Check | Ran from | Network path |
+| --- | --- | --- |
+| `public_check.py` (full run, `--save-state`, `--after-restart`) | the development PC | public DNS → Cloudflare edge over HTTPS (TLS verified) → tunnel → app. It leaves through Cloudflare but **starts on the host's own network**, so it is not by itself a check from another network. |
+| Fetch of `/signin`, `/api/v1/health`, `/api/v1/programs` | a web-fetch service outside the host's network | Internet → Cloudflare → tunnel → app |
+| Phone over mobile data: register, sign in, save | **not done yet; the student does this by hand** (see below) | |
+
+### 1. Full run: `python3 deploy/public_check.py https://lambda.andresl.dev`
+
+Started 2026-12-14T05:55:01Z. **31 PASS, 0 FAIL, 2 SKIP** (8 and 9 are
+skipped by design in a plain full run).
+
+```
+PASS   1a   TLS handshake, certificate verified                        -               TLSv1.3; cert valid for lambda.andresl.dev; issuer Let's Encrypt; expires Mar 13 16:52:59 2027 GMT
+PASS   1b   GET / (redirects followed): HTML                           200             text/html; final URL https://lambda.andresl.dev/ (signed out: the page's script sends the browser to /signin)
+PASS   1c   GET /signin: HTML                                          200             text/html; final URL https://lambda.andresl.dev/signin
+PASS   1d   GET /presentation (public): HTML                           200             text/html; final URL https://lambda.andresl.dev/presentation
+PASS   2    GET /api/v1/health                                         200             body status='ok' version='1.1'
+PASS   3a1  A: GET /auth/csrf (anonymous token)                        200             scope='anonymous'
+PASS   3a2  Anonymous CSRF cookie attributes                           200             __Host-csrf: Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=900; Expires
+PASS   3a3  A: POST /auth/register chk_002e9966b4dc                    202             accepted
+PASS   3a4  A: POST /auth/login                                        200             user id usr_71f258efa5cd9a3d; new session-bound CSRF token received
+PASS   3a5  A: session cookie attributes                               200             __Host-session: Secure; HttpOnly; SameSite=Strict; Path=/
+PASS   3a6  A: GET /auth/me with the session                           200             signed in as chk_002e9966b4dc
+PASS   3b1  B: GET /auth/csrf (anonymous token)                        200             scope='anonymous'
+PASS   3b3  B: POST /auth/register chk_5634eb79e7d5                    202             accepted
+PASS   3b4  B: POST /auth/login                                        200             user id usr_ef0b48ac5da6de21; new session-bound CSRF token received
+PASS   3b5  B: session cookie attributes                               200             __Host-session: Secure; HttpOnly; SameSite=Strict; Path=/
+PASS   3b6  B: GET /auth/me with the session                           200             signed in as chk_5634eb79e7d5
+PASS   4a   A: POST /api/v1/programs (create)                          201             id prg_a55ed5cb9b10cd0b revision 1
+PASS   4b   A: GET /api/v1/programs/{id} (read back)                   200             same source and revision 1
+PASS   4c   A: ETag is strong and equals the revision                  200             ETag "1"
+PASS   4d   A: GET /api/v1/programs (list)                             200             1 program(s), includes prg_a55ed5cb9b10cd0b
+PASS   5    No cookie: GET /programs and /programs/{id}                401/401         error=authentication_required/authentication_required
+PASS   6a   B: GET A's program vs a made-up ID                         404/404         error=record_not_found; bodies byte-identical: True
+PASS   6b   B: list does not show A's program                          200             B has 0 program(s)
+PASS   6c   B: DELETE A's program -> 404; A still reads it             404/200         error=record_not_found
+PASS   7a   A: POST /programs with a wrong CSRF token                  403             error=csrf_failed (expected csrf_failed)
+PASS   7b   A: POST /programs with no CSRF token                       403             error=csrf_failed (expected csrf_failed)
+PASS   7c   A: POST /programs with a foreign Origin                    403             error=origin_rejected (expected origin_rejected)
+PASS   7d   A: POST /programs with no Origin                           403             error=origin_rejected (expected origin_rejected)
+PASS   7e   A: list afterwards shows nothing was created               200             1 program(s), unchanged: True
+SKIP   8    Persistence across a restart                               -               run with --save-state, restart, then --after-restart
+SKIP   9    Cleanup                                                    -               program prg_a55ed5cb9b10cd0b left in account chk_002e9966b4dc; use --cleanup
+PASS   10a  A: POST /auth/logout, then the old cookie                  204/401         error=authentication_required
+PASS   10b  B: POST /auth/logout, then the old cookie                  204/401         error=authentication_required
+```
+
+### 2. Persistence across a deployment restart
+
+Phase 1, `--save-state`, started 2026-12-14T05:55:08Z: the same full run
+with two new accounts (`chk_68bbc3fb8a11`, `chk_cd0e388d3ee7`), **30 PASS,
+0 FAIL, 1 SKIP** (the SKIP is check 8 recording "phase 1 done"; check 3a–7e
+lines were identical in result to run 1). Account A kept its program
+`prg_1c9c58a8c02a37b2` and stayed signed in; the state file (mode 600) was
+written outside the repository, in `~/lambda-studio/`.
+
+Restart: `run-public.sh` was stopped with SIGTERM. Its trap stopped the
+backup loop, the tunnel and the app; while it was down the public URL
+answered Cloudflare's `530`. It was then started again, and
+`/api/v1/health` answered `200` over the public URL a few seconds later.
+
+Phase 2, `--after-restart`, started 2026-12-14T05:55:35Z: **6 PASS, 0 FAIL,
+0 SKIP**.
+
+```
+PASS   8a   GET /api/v1/health                                         200             body status='ok' version='1.1'
+PASS   8b   A's OLD session cookie after the restart                   401             error=authentication_required (sessions end on restart)
+PASS   8c   A: sign in again as chk_68bbc3fb8a11                       200             new session
+PASS   8d   A: program survived the restart                            200             prg_1c9c58a8c02a37b2 revision 1 (saved 1); same name and source: True
+PASS   8e   A: DELETE the test program                                 204/404         deleted prg_1c9c58a8c02a37b2
+PASS   8f   A: POST /auth/logout, then the old cookie                  204/401         error=authentication_required
+```
+
+This shows the documented restart behavior through the real deployment:
+accounts and saved records are in the SQLite file and survive; sessions are
+in memory and end, so the old cookie gets `401`.
+
+### 3. Fetch from outside the host's network
+
+A web-fetch service on another network (not the development PC) fetched
+three URLs on 2026-12-14:
+
+| URL | Result |
+| --- | --- |
+| `https://lambda.andresl.dev/signin` | `200`, `text/html`, title "Sign in · LAMBDA Studio", with the username/password form and the "Create one" link to `/register` |
+| `https://lambda.andresl.dev/api/v1/health` | `200`, `application/json`, body `{"status": "ok", "version": "1.1"}` |
+| `https://lambda.andresl.dev/api/v1/programs` (no cookie) | `401` (the unauthenticated library request is rejected) |
+
+### Still to do by hand (student)
+
+From a phone on **mobile data** (Wi-Fi off, so it is a different network
+from the host):
+
+1. Open <https://lambda.andresl.dev>; it should show the sign-in page with
+   the padlock (valid certificate).
+2. Register a new account, sign in, create a program, save it, and reload
+   the page: the program is still listed.
+3. Sign out.
+
+Record the date, the phone/browser, and pass/fail for each step here. Do
+not write down the account's password.
+
 ## What is not covered
 
 - The Assig07 suite was run on 3.14 only (the 3.12 run above exercises
   LAMBDA3 through `/rpc` in `test_09` and the browser run).
-- No test runs over real HTTPS. `__Host-` cookie names and `Secure` are
-  checked on the Flask test client in HTTPS mode, not through a TLS server.
+- No automated pytest test runs over real HTTPS. `__Host-` cookie names and
+  `Secure` are checked on the Flask test client in HTTPS mode. They were
+  also checked once over real HTTPS against the public deployment
+  ("Public deployment checks" above), but that is a manual script run, not
+  part of the suite.
 - No load or soak testing, and no test of a real power loss (the crash tests
   kill the process; `synchronous=FULL` is what covers the OS-crash case, and
   that is not tested).
-- The throttle's behavior behind a reverse proxy (every client sharing one
-  address) is documented as a limitation in README.md, not tested.
+- The throttle's per-visitor keys behind a reverse proxy
+  (`STUDIO_CLIENT_IP_HEADER`, trusted only from a loopback peer) are tested
+  in `test_16` with the Flask test client. They were not tested with real
+  visitors arriving through Cloudflare from different addresses.
