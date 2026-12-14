@@ -33,3 +33,4 @@ backups/
 *.sqlite3-wal
 *.sqlite3-shm
 *.db
+*.pre-restore-*
