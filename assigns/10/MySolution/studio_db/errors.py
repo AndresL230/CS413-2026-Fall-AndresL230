@@ -1,4 +1,6 @@
-"""API errors. Each one maps to an HTTP status and the error envelope (API.md §8)."""
+"""API errors. Each one maps to an HTTP status and the error envelope (API.md §16)."""
+
+import math
 
 
 class ApiError(Exception):
@@ -86,6 +88,52 @@ class UnsupportedMediaType(ApiError):
 class PreconditionRequired(ApiError):
     status = 428
     code = "precondition_required"
+
+
+class AuthenticationRequired(ApiError):
+    status = 401
+    code = "authentication_required"
+
+    def __init__(self):
+        super().__init__("Sign in to continue.")
+
+
+class InvalidCredentials(ApiError):
+    status = 401
+    code = "invalid_credentials"
+
+    def __init__(self):
+        super().__init__("Username or password is incorrect.")
+
+
+class OriginRejected(ApiError):
+    status = 403
+    code = "origin_rejected"
+
+    def __init__(self):
+        super().__init__("Request origin is not allowed.")
+
+
+class CsrfFailed(ApiError):
+    status = 403
+    code = "csrf_failed"
+
+    def __init__(self):
+        super().__init__(
+            "Security token is missing or out of date. Reload the page and try again."
+        )
+
+
+class RateLimited(ApiError):
+    status = 429
+    code = "rate_limited"
+
+    def __init__(self, retry_after):
+        self.retry_after = max(1, math.ceil(retry_after))
+        super().__init__(
+            "Too many attempts. Try again later.",
+            details={"retry_after": self.retry_after},
+        )
 
 
 class InternalError(ApiError):

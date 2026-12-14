@@ -1002,7 +1002,7 @@ components:
               value:
                 error:
                   code: invalid_request
-                  message: current_password is incorrect
+                  message: current password is incorrect
                   details: { location: body, field: current_password, problem: incorrect }
     Unauthorized:
       description: |
