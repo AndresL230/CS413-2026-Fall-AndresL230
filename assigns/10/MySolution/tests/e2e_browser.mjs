@@ -11,6 +11,7 @@
 // missing (no playwright-core or no Chromium), so callers can skip cleanly.
 // Prints one line per step plus a final JSON summary line starting "E2E_RESULT ".
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -21,9 +22,10 @@ const PORT = Number(process.env.E2E_PORT || 8790);
 const BASE = `http://127.0.0.1:${PORT}`;
 const SCR = process.env.E2E_ARTIFACTS || mkdtempSync(join(tmpdir(), "lambda-e2e-"));
 const DB = join(SCR, "e2e.sqlite3");
-// Test-only account created in a throwaway database for this run.
-const PW = "quiet harbor lantern seventy four";
-const USER = "demo_user";
+// Test-only account created in a throwaway database for this run; both the
+// username and the password are generated per run (none is fixed in the repo).
+const PW = `e2e ${randomBytes(18).toString("base64url")}`;
+const USER = `e2e_${randomBytes(6).toString("hex")}`;
 const PYTHON = existsSync(join(ROOT, ".venv/bin/python")) ? join(ROOT, ".venv/bin/python") : "python3";
 
 let chromium;
@@ -116,7 +118,7 @@ try {
   await page.fill("#signin-password", PW);
   await page.click("#signin-submit");
   await page.waitForURL(BASE + "/", { timeout: 5000 });
-  await page.waitForFunction(() => /demo_user/.test(document.querySelector("#account-status")?.textContent || ""));
+  await page.waitForFunction((user) => (document.querySelector("#account-status")?.textContent || "").includes(user), USER);
   step(true, "sign in lands on the studio with the username in the header");
   const cookies = await ctx.cookies();
   const sess = cookies.find((c) => c.name === "lambda_session");
@@ -244,7 +246,7 @@ const realErrors = pageErrors.filter((e) => !/status of 40[19] .*\/api\/v1\/(pro
 console.log("      console errors seen: " + JSON.stringify(pageErrors));
 step(realErrors.length === 0, `no unexpected page errors (${realErrors.length}) ${realErrors.slice(0, 3).join(" ; ")}`);
 const logs = server ? server.logs : "";
-step(!/quiet harbor|argon2|lambda_session=|csrf_token/i.test(logs), "server log has no password, verifier, session cookie or CSRF token");
+step(!logs.includes(PW) && !/argon2|lambda_session=|csrf_token/i.test(logs), "server log has no password, verifier, session cookie or CSRF token");
 const failed = results.filter(([ok]) => !ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 console.log("E2E_RESULT " + JSON.stringify({ passed: results.length - failed, total: results.length, steps: results.map(([ok, msg]) => ({ ok, msg })), artifacts: SCR }));

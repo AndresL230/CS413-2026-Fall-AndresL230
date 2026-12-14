@@ -40,12 +40,17 @@ from pathlib import Path
 
 import pytest
 
+from conftest import make_password
+
 HERE = Path(__file__).resolve().parent
 SOLUTION = HERE.parent
 LAMBDA3_DIR = Path(os.environ.get("LAMBDA3_DIR",
                                   SOLUTION.parent.parent / "07" / "LAMBDA3")).resolve()
 NODE = shutil.which("node")
 MIN_NODE = 18  # first version with a built-in fetch, which the studio adapters use
+# Generated per run and handed to studio_demo.mjs in its environment, so the
+# log check below knows exactly which password to look for.
+DEMO_PASSWORD = make_password("demo")
 
 pytestmark = pytest.mark.skipif(
     not (LAMBDA3_DIR / "lambda3.py").is_file(),
@@ -135,7 +140,8 @@ def report(app_server):
     if node_major() < MIN_NODE:
         pytest.skip(f"Node.js {MIN_NODE} or later is needed (built-in fetch)")
     done = subprocess.run([NODE, str(HERE / "studio_demo.mjs"), app_server["base"]],
-                          cwd=SOLUTION, capture_output=True, text=True, timeout=120)
+                          cwd=SOLUTION, capture_output=True, text=True, timeout=120,
+                          env={**os.environ, "DEMO_PASSWORD": DEMO_PASSWORD})
     assert done.returncode == 0, f"studio demo failed:\n{done.stderr}\n{done.stdout}"
     return json.loads(done.stdout.strip().splitlines()[-1])
 
@@ -303,6 +309,6 @@ def test_demo_unsaved_edit_survives_a_401_and_is_saved_after_signing_in_again(re
 
 def test_server_log_has_no_demo_password_or_cookie_values(app_server, report):
     text = app_server["log"].read_text()
-    assert "copper lantern" not in text
+    assert DEMO_PASSWORD not in text
     assert "lambda_session=" not in text
     assert "csrf_token" not in text

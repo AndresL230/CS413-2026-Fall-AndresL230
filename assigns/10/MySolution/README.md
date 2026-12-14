@@ -173,11 +173,12 @@ curl -s http://127.0.0.1:8000/api/v1/health
 4. Use the Programs and Collections tabs as in Assign09. Everything you save
    belongs to your account only.
 
-There is no built-in or default account. The browser end-to-end test creates
-its own test account (`demo_user`) in a throwaway database under a temporary
-directory, never in `data/`. The passwords that appear in `tests/` are
-fixture values for those temporary databases only; they are not real
-credentials and do not exist in any live database.
+There is no built-in or default account, and no password is stored in the
+repository. Every test generates its usernames and passwords at run time
+(`secrets.token_urlsafe` in `tests/conftest.py`, `crypto.randomBytes` in the
+Node scripts) and uses them only in throwaway databases under a temporary
+directory. The only fixed password strings in `tests/` are inputs the policy
+must reject (too short, blocklisted, NUL characters, too long).
 
 If the server restarts or your session expires while you have unsaved edits,
 the studio keeps the edits, opens a sign-in dialog on the same page, and
@@ -266,10 +267,12 @@ are refused at startup.
 - Verification uses the library's `verify`. A malformed or unsupported
   stored verifier fails closed: the sign-in gets the normal `401`, and the
   log records only the account ID.
-- **Rehash on login:** after a successful sign-in, if the stored verifier
-  was made with different parameters than the current settings, the server
-  hashes the password again with the current settings and saves it in the
-  same request.
+- **Rehash on login, upward only:** after a successful sign-in, if the
+  stored verifier is weaker than the current settings (lower time cost, less
+  memory, older Argon2 version or type), the server hashes the password again
+  and saves it in the same request, keeping the larger of the stored and
+  configured value for each cost. Lowering the settings never weakens
+  existing verifiers.
 - Verifiers are never returned by any endpoint and never logged. Passwords,
   session IDs and CSRF tokens are never logged either; `studio_db/logsafety.py`
   adds a redaction filter as a backstop.

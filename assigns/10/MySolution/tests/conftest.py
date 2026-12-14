@@ -15,6 +15,7 @@ Test-only helpers (injected through create_app's documented hooks; marked with
 """
 
 import itertools
+import secrets
 import threading
 from datetime import UTC, datetime, timedelta
 
@@ -36,9 +37,16 @@ TYPE_ERROR = {"kind": "error", "category": "type"}
 SYNTAX_ERROR = {"kind": "error", "category": "syntax"}
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
-# Test passwords are generated per test run; they satisfy the policy
-# (>= 15 code points, not on the blocklist). No real credentials.
-DEFAULT_PASSWORD = "orbit pebble meadow canvas 31"
+# No password is fixed in the repository: every password that creates or signs
+# in to an account is generated per test run. The space keeps it a passphrase;
+# 32 random base64url characters cannot be on the blocklist or contain a
+# test username's context words.
+def make_password(label="pw"):
+    """A fresh policy-valid password for this run (>= 15 code points)."""
+    return f"{label} {secrets.token_urlsafe(24)}"
+
+
+DEFAULT_PASSWORD = make_password()
 
 
 class TickClock:  # TEST-ONLY HELPER

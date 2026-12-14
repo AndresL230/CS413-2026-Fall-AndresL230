@@ -23,6 +23,7 @@ from conftest import (
     SESSION_COOKIE,
     FakeMonotonic,
     assert_error,
+    make_password,
 )
 
 TEST_ONLY_HELPERS = [
@@ -35,7 +36,7 @@ TEST_ONLY_HELPERS = [
 ]
 
 PW = DEFAULT_PASSWORD
-PW2 = "harbor lantern quiet violet 58"
+PW2 = make_password("pw2")
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
@@ -501,7 +502,7 @@ def test_no_auth_response_discloses_passwords_verifiers_session_ids_or_context_i
         seen.append((label, resp))
         return resp
 
-    wrong = "this is the wrong password 77"
+    wrong = make_password("wrong")
     bad_new = "scanner scanner 2026!"        # blocklisted (username)
     passwords = [PW, PW2, wrong, bad_new, "short secret!", "scanner2 scanner2!"]
 

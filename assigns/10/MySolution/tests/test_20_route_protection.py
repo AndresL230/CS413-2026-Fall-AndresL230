@@ -27,6 +27,7 @@ from conftest import (
     TestApp,
     assert_error,
     etag,
+    make_password,
 )
 from crash_child import db_state
 
@@ -53,7 +54,7 @@ ROUTES = [
     ("POST", "/auth/logout", None),
     ("GET", "/auth/me", None),
     ("PUT", "/auth/password", {"current_password": DEFAULT_PASSWORD,
-                               "new_password": "another long passphrase 77"}),
+                               "new_password": make_password("new")}),
 ]
 ROUTE_IDS = [f"{m} {p}" for m, p, _ in ROUTES]
 COOKIES = ["none", "malformed", "unknown", "revoked", "expired"]

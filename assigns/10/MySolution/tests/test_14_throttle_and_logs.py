@@ -24,6 +24,7 @@ from conftest import (
     SESSION_COOKIE,
     FakeMonotonic,
     assert_error,
+    make_password,
 )
 from studio_auth import AuthConfig
 from studio_db import logsafety
@@ -52,8 +53,8 @@ TEST_ONLY_HELPERS = [
 ]
 
 PW = DEFAULT_PASSWORD
-PW2 = "harbor lantern quiet violet 58"
-WRONG = "definitely not the password 9"
+PW2 = make_password("pw2")
+WRONG = make_password("wrong")
 HOME = "127.0.0.1"          # the test client's default REMOTE_ADDR
 ATTACKER = "10.0.0.66"
 VICTIM_IP = "10.0.0.2"

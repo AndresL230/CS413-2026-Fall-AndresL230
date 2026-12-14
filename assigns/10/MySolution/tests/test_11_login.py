@@ -13,7 +13,7 @@ import sqlite3
 import pytest
 from argon2 import PasswordHasher
 
-from conftest import DEFAULT_PASSWORD, JSON, SESSION_COOKIE, assert_error
+from conftest import DEFAULT_PASSWORD, JSON, SESSION_COOKIE, assert_error, make_password
 from studio_auth import AuthConfig
 
 TEST_ONLY_HELPERS = [
@@ -22,7 +22,7 @@ TEST_ONLY_HELPERS = [
 ]
 
 PW = DEFAULT_PASSWORD
-WRONG = "definitely not the password 9"
+WRONG = make_password("wrong")
 GENERIC_401 = {"error": {"code": "invalid_credentials",
                          "message": "Username or password is incorrect."}}
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -120,17 +120,18 @@ def test_wrong_password_and_unknown_username_give_identical_401s(test_app):
     assert not session_cookie_set(wrong)
 
 
+# Explicit ids: the passwords are generated per run and must not end up in test ids.
 @pytest.mark.parametrize("username, password", [
-    ("grace", WRONG),                  # wrong password
-    ("GRACE", WRONG),                  # existing, other case
-    ("  grace ", WRONG),               # existing, padded
-    ("nosuchuser", WRONG),             # unknown
-    ("nosuchuser", PW),                # unknown, a real password of someone else
-    ("x!", PW),                        # not a valid username format
-    ("", PW),                          # empty username
-    ("a" * 200, PW),                   # absurdly long username
-    ("grace", PW + " "),               # one extra space (no trimming)
-    ("grace", PW.upper()),             # case matters in passwords
+    pytest.param("grace", WRONG, id="wrong-password"),
+    pytest.param("GRACE", WRONG, id="existing-other-case"),
+    pytest.param("  grace ", WRONG, id="existing-padded"),
+    pytest.param("nosuchuser", WRONG, id="unknown"),
+    pytest.param("nosuchuser", PW, id="unknown-with-someone-elses-password"),
+    pytest.param("x!", PW, id="invalid-username-format"),
+    pytest.param("", PW, id="empty-username"),
+    pytest.param("a" * 200, PW, id="absurdly-long-username"),
+    pytest.param("grace", PW + " ", id="one-extra-space"),
+    pytest.param("grace", PW.upper(), id="password-other-case"),
 ])
 def test_every_credential_failure_is_the_same_generic_401(test_app, username, password):
     registered(test_app, "grace")

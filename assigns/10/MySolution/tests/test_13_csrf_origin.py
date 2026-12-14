@@ -30,6 +30,7 @@ from conftest import (
     FakeMonotonic,
     assert_error,
     etag,
+    make_password,
 )
 
 TEST_ONLY_HELPERS = [
@@ -39,7 +40,7 @@ TEST_ONLY_HELPERS = [
 ]
 
 PW = DEFAULT_PASSWORD
-PW2 = "harbor lantern quiet violet 58"
+PW2 = make_password("pw2")
 TABLES = ("accounts", "programs", "collections", "cases")
 
 

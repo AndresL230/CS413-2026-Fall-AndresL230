@@ -10,14 +10,16 @@ Test-only helpers used in this file (see TEST_ONLY_HELPERS):
 """
 
 import re
+import secrets
 import sqlite3
+import string
 import unicodedata
 
 import pytest
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
-from conftest import DEFAULT_PASSWORD, JSON, SESSION_COOKIE, assert_error
+from conftest import DEFAULT_PASSWORD, JSON, SESSION_COOKIE, assert_error, make_password
 from studio_auth import passwords as pw_module
 
 TEST_ONLY_HELPERS = [
@@ -25,7 +27,7 @@ TEST_ONLY_HELPERS = [
 ]
 
 PW = DEFAULT_PASSWORD
-PW2 = "harbor lantern quiet violet 58"
+PW2 = make_password("pw2")
 ACCEPTED = {
     "status": "accepted",
     "message": "If this username is available, the account was created. Sign in to continue.",
@@ -74,9 +76,23 @@ def login_status(test_app, username, password):
     return anon(test_app).login(username, password).status_code
 
 
-def decomposed(n, start=0):
-    """n letters with a combining acute accent: 2n code points, n after NFC."""
-    bases = (ACUTE_BASES * (n // len(ACUTE_BASES) + 2))[start:start + n]
+def sized_password(n, label="pw"):
+    """A per-run random password of exactly n code points."""
+    text = make_password(label)
+    while len(text) < n:
+        text += " " + secrets.token_urlsafe(24)
+    text = text[:n]
+    assert len(text) == n
+    return text
+
+
+def random_chars(alphabet, n):
+    return "".join(secrets.choice(alphabet) for _ in range(n))
+
+
+def decomposed(n):
+    """n random letters with a combining acute accent: 2n code points, n after NFC."""
+    bases = random_chars(ACUTE_BASES, n)
     text = "".join(c + "́" for c in bases)
     assert len(text) == 2 * n and len(unicodedata.normalize("NFC", text)) == n
     return text
@@ -227,7 +243,8 @@ def test_register_body_shape_errors(test_app, body, field, problem):
 # ---------------------------------------------------------- password length
 
 def test_password_of_14_code_points_rejected_and_15_accepted(test_app):
-    fourteen, fifteen = "orbit pebble m", "orbit pebble me"
+    fifteen = sized_password(15)
+    fourteen = fifteen[:14]
     assert (len(fourteen), len(fifteen)) == (14, 15)
     r = register(anon(test_app), "len14", fourteen)
     assert_error(r, 400, "invalid_request", field="password", problem="too_short",
@@ -238,8 +255,9 @@ def test_password_of_14_code_points_rejected_and_15_accepted(test_app):
 
 
 def test_password_of_256_code_points_accepted_and_257_rejected_too_long(test_app):
-    base = ("orbit pebble meadow canvas 31 " * 10)
-    p256, p257 = base[:256], base[:257]
+    p257 = sized_password(257)
+    p256 = p257[:256]
+    assert (len(p256), len(p257)) == (256, 257)
     r = register(anon(test_app), "len257", p257)
     assert_error(r, 400, "invalid_request", field="password", problem="too_long",
                  max=256, actual=257)
@@ -262,7 +280,8 @@ def test_password_over_256_rejected_before_any_hashing(test_app, monkeypatch):
         return real_hash(self, nfc_password)
 
     monkeypatch.setattr(pw_module.Hasher, "hash", spy)
-    long_pw = ("harbor lantern quiet violet 58 " * 10)[:257]
+    long_pw = sized_password(257)
+    assert len(long_pw[:256]) == 256
 
     r = register(anon(test_app), "toolong", long_pw)
     assert_error(r, 400, "invalid_request", problem="too_long")
@@ -275,7 +294,7 @@ def test_password_over_256_rejected_before_any_hashing(test_app, monkeypatch):
 def test_too_long_passwords_are_rejected_before_the_throttle_step(test_app):
     # §2.1.2: too_long is a body-shape error (step 7), before the throttle (step 8):
     # more attempts than the register IP threshold (10) never produce a 429.
-    long_pw = "x" + ("orbit pebble meadow canvas 31 " * 10)[:256]
+    long_pw = "x" + ("filler text for too long tests " * 10)[:256]
     api = anon(test_app)
     for _ in range(12):
         assert_error(register(api, "spammer", long_pw), 400, "invalid_request",
@@ -300,7 +319,7 @@ def test_password_length_is_counted_in_code_points_after_nfc(test_app):
 
 def test_login_and_password_change_reject_over_256_with_too_long(test_app):
     api = test_app.user("longlogin")
-    long_pw = ("orbit pebble meadow canvas 31 " * 10)[:257]
+    long_pw = ("filler text for too long tests " * 10)[:257]
     r = anon(test_app).login("longlogin", long_pw)
     assert_error(r, 400, "invalid_request", field="password", problem="too_long", max=256)
     r = change_password(api, long_pw, PW2)
@@ -311,8 +330,9 @@ def test_login_and_password_change_reject_over_256_with_too_long(test_app):
 
 # ------------------------------------------------------------------ NFC
 
-COMPOSED = "café crème brûlée ensemble"
+COMPOSED = "café crème brûlée " + secrets.token_urlsafe(16)
 DECOMPOSED = unicodedata.normalize("NFD", COMPOSED)
+assert unicodedata.normalize("NFC", COMPOSED) == COMPOSED
 
 
 def test_nfc_composed_registration_logs_in_with_decomposed_form(test_app):
@@ -345,15 +365,29 @@ def test_password_change_applies_nfc_to_both_fields(test_app):
 
 # ------------------------------------------- characters, spaces, composition
 
-@pytest.mark.parametrize("password", [
-    "   leading and trailing spaces   ",
-    "all lowercase words no digits",
-    "пароль для студии лямбда",
-    "λx. λy. x y — \U0001F98A\U0001F98A ok",
-    "日本語のパスフレーズです十五文字",
-    "tab\tand\nnewline inside it",
-    "!@#$%^&*()_+-=[]{};':,./<>?",
-])
+CYRILLIC = "абвгдежзийклмнопрстуфхцчшщыэюя"
+KANA = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわん"
+SYMBOLS = "!@#$%^&*()_+-=[]{};':,./<>?"
+
+
+def random_words(alphabet, words, letters):
+    return " ".join(random_chars(alphabet, letters) for _ in range(words))
+
+
+# Each password has the property in its id, around a random part made per run.
+ANY_CHARS = [
+    pytest.param("   " + make_password() + "   ", id="leading-and-trailing-spaces"),
+    pytest.param(random_words(string.ascii_lowercase, 5, 6), id="lowercase-words-no-digits"),
+    pytest.param(random_words(CYRILLIC, 4, 6), id="cyrillic"),
+    pytest.param("λx. λy. x y — \U0001F98A\U0001F98A " + secrets.token_urlsafe(12),
+                 id="greek-dash-emoji"),
+    pytest.param(random_chars(KANA, 16), id="japanese"),
+    pytest.param("tab\t" + secrets.token_urlsafe(12) + "\nnewline", id="tab-and-newline"),
+    pytest.param(random_chars(SYMBOLS, 27), id="symbols-only"),
+]
+
+
+@pytest.mark.parametrize("password", ANY_CHARS)
 def test_spaces_unicode_and_any_composition_accepted_and_used_exactly(test_app, password):
     assert len(password) >= 15
     assert_accepted(register(anon(test_app), "anychars", password))
@@ -361,15 +395,16 @@ def test_spaces_unicode_and_any_composition_accepted_and_used_exactly(test_app, 
 
 
 def test_password_is_not_trimmed(test_app):
-    padded = "   padded passphrase here   "
+    padded = "   " + make_password("padded") + "   "
+    assert padded != padded.strip()
     assert_accepted(register(anon(test_app), "padded", padded))
     assert login_status(test_app, "padded", padded) == 200
     assert login_status(test_app, "padded", padded.strip()) == 401
 
 
 @pytest.mark.parametrize("password", [
-    "orbit pebble meadow\x00canvas",   # NUL
-    "orbit pebble meadow \ud800 x",    # lone surrogate
+    "nul test filler text\x00canvas",   # NUL
+    "nul test filler text \ud800 x",    # lone surrogate
 ])
 def test_nul_and_lone_surrogates_rejected_with_invalid_characters(test_app, password):
     r = register(anon(test_app), "badchars", password)
@@ -414,20 +449,34 @@ def test_blocklisted_passwords_rejected_with_actionable_message(test_app, passwo
     assert account_rows(test_app) == []
 
 
-@pytest.mark.parametrize("password", [
-    "marigold7 sails over quiet harbors",   # username plus non-context words
-    "correct horse battery staple again",   # a list entry plus more words
-    "zzzzzzzzzzzzzzzzy",                     # not one repeated character
-    "lambda calculus is lovely",
-])
+# Each near miss is a blocklisted shape plus a random suffix made per run.
+NEAR_MISSES = [
+    pytest.param("marigold7 " + random_words(string.ascii_lowercase, 3, 6),
+                 id="username-plus-other-words"),
+    pytest.param("correct horse battery staple " + random_words(string.ascii_lowercase, 1, 8),
+                 id="list-entry-plus-a-word"),
+    pytest.param("z" * 16 + random_chars(string.ascii_lowercase[:-1], 8),
+                 id="not-one-repeated-character"),
+    pytest.param("lambda " + random_words(string.ascii_lowercase, 3, 6),
+                 id="app-word-plus-other-words"),
+]
+
+
+@pytest.mark.parametrize("password", NEAR_MISSES)
 def test_blocklist_does_not_reject_near_misses(test_app, password):
     assert_accepted(register(anon(test_app), "marigold7", password))
     assert login_status(test_app, "marigold7", password) == 200
 
 
 def test_blocklist_uses_the_registering_username_only(test_app):
-    # "marigold7marigold7!!" is blocked for marigold7 but fine for someone else.
-    assert_accepted(register(anon(test_app), "someoneelse", "marigold7marigold7!!"))
+    # "<name><name>!!" is blocked for <name> but fine for someone else. The name
+    # is random per run, so the accepted password is too.
+    name = "m" + secrets.token_hex(6)
+    password = name + name + "!!"
+    r = register(anon(test_app), name, password)
+    assert_error(r, 400, "invalid_request", field="password", problem="blocklisted")
+    assert_accepted(register(anon(test_app), "someoneelse", password))
+    assert login_status(test_app, "someoneelse", password) == 200
 
 
 # ------------------------------------------------------------ password change
@@ -454,7 +503,7 @@ def test_password_change_success_then_only_the_new_password_works(test_app):
 def test_password_change_wrong_current_is_400_incorrect_and_changes_nothing(test_app):
     api = test_app.user("ivy")
     before = account(test_app, "ivy")
-    r = change_password(api, "not my current password", PW2)
+    r = change_password(api, make_password("wrong"), PW2)
     err = assert_error(r, 400, "invalid_request", location="body", field="current_password",
                        problem="incorrect")
     assert set(err["details"]) == {"location", "field", "problem"}
@@ -469,12 +518,12 @@ def test_password_change_wrong_current_is_400_incorrect_and_changes_nothing(test
 
 @pytest.mark.parametrize("new_password, problem", [
     ("short new one", "too_short"),
-    ("orbit pebble meadow\x00canvas", "invalid_characters"),
+    ("nul test filler text\x00canvas", "invalid_characters"),
     ("correct horse battery staple", "blocklisted"),
     ("Jasper2026 jasper!!", "blocklisted"),          # this account's username
     ("lambda studio lambda 2026", "blocklisted"),
     ("z" * 30, "blocklisted"),
-    (("harbor lantern quiet violet 58 " * 10)[:257], "too_long"),
+    (("other filler for too long case " * 10)[:257], "too_long"),
 ])
 def test_password_change_enforces_new_password_policy(test_app, new_password, problem):
     api = test_app.user("jasper")
@@ -489,7 +538,7 @@ def test_password_change_enforces_new_password_policy(test_app, new_password, pr
 
 def test_password_change_policy_error_reported_before_current_password_check(test_app):
     api = test_app.user("kara")
-    r = change_password(api, "wrong current password", "kara kara kara 1")
+    r = change_password(api, make_password("wrong"), "kara kara kara 1")
     assert_error(r, 400, "invalid_request", field="new_password", problem="blocklisted")
 
 

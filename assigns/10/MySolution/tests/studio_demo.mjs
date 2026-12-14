@@ -36,7 +36,11 @@
 //   - the signInHandler functions below stand in for the studio's modal
 //     sign-in dialog (a human typing the password, or pressing Cancel).
 //   - DEMO_PASSWORD is a throwaway password for an account created in the
-//     test's temporary database.
+//     test's temporary database. It is generated per run: the Python test
+//     passes it in the DEMO_PASSWORD environment variable (so it can check the
+//     server log for it); run by hand, the demo makes its own random one.
+
+import { randomBytes } from "node:crypto";
 
 import { AuthAdapter } from "../studio/static/auth.js";
 import { StorageAdapter, StorageError } from "../studio/static/storage.js";
@@ -52,7 +56,7 @@ const ORIGIN = new URL(base).origin;
 
 // TEST-ONLY HELPER: throwaway credentials for the temporary test database.
 const DEMO_USER = `t4demo_${process.pid}`;
-const DEMO_PASSWORD = "copper lantern drifting seventy-two";
+const DEMO_PASSWORD = process.env.DEMO_PASSWORD || `demo ${randomBytes(18).toString("base64url")}`;
 
 const log = (...a) => console.error("[demo]", ...a);
 

@@ -24,6 +24,7 @@ from conftest import (
     Api,
     assert_error,
     etag,
+    make_password,
 )
 from crash_child import db_state
 
@@ -161,14 +162,14 @@ def test_wrong_password_still_fails_after_restart(make_app):
     app1.close()
     app2 = make_app(db_path=app1.db_path)
     api = app2.client()
-    assert_error(api.login("pw_after", "a different passphrase 12"), 401, "invalid_credentials")
+    assert_error(api.login("pw_after", make_password("wrong")), 401, "invalid_credentials")
     assert api.login("pw_after").status_code == 200
 
 
 def test_password_change_survives_restart(make_app):
     app1 = make_app()
     a = app1.user("pw_change")
-    new = "fresh passphrase for restart 9"
+    new = make_password("new")
     r = a.put("/auth/password", {"current_password": DEFAULT_PASSWORD, "new_password": new})
     assert r.status_code == 200
     app1.close()
@@ -225,7 +226,7 @@ STORAGE_OPS = {
         f"/collections/{c['id']}/cases/{c['cases'][0]['id']}", if_match='"3"'),
     "change_password": lambda a, p, c: a.put(
         "/auth/password", {"current_password": DEFAULT_PASSWORD,
-                           "new_password": "never committed phrase 55"}),
+                           "new_password": make_password("new")}),
 }
 
 
@@ -368,7 +369,7 @@ def test_no_response_in_a_full_workflow_contains_a_password_verifier(make_app, c
     a.signup("scan_a")
     b.signup("scan_b")
     a.register("scan_a")                      # duplicate registration
-    browser().login("scan_a", "wrong passphrase entirely 1")  # failed sign-in
+    browser().login("scan_a", make_password("wrong"))  # failed sign-in
     a.get("/auth/me")
     a.get("/auth/csrf")
     for i in range(3):
@@ -391,10 +392,10 @@ def test_no_response_in_a_full_workflow_contains_a_password_verifier(make_app, c
     a.delete(f"/collections/{coll['id']}", if_match='"4"')
     a.delete(f"/programs/{pid}", if_match='"2"')
     r = a.put("/auth/password", {"current_password": DEFAULT_PASSWORD,
-                                 "new_password": "rotated passphrase value 31"})
+                                 "new_password": make_password("new")})
     a.csrf_token = r.get_json()["csrf_token"]
-    a.put("/auth/password", {"current_password": "wrong wrong wrong wrong",
-                             "new_password": "rotated passphrase value 32"})
+    a.put("/auth/password", {"current_password": make_password("wrong"),
+                             "new_password": make_password("new")})
     a.logout()
     a.get("/auth/me")                              # 401 after sign-out
     assert len(seen) > 30
