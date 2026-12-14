@@ -35,3 +35,17 @@ backups/
 *.db
 *.pre-restore-*
 node_modules/
+
+# Public deployment secrets: Cloudflare tunnel credentials and origin
+# certificates, local env files. The template deploy/*.example.yml is the only
+# tunnel file that belongs in git.
+.env
+.env.*
+*.pem
+cert.json
+.cloudflared/
+deploy/*.json
+deploy/*.yml
+!deploy/*.example.yml
+deploy/*.yaml
+*-credentials.json
