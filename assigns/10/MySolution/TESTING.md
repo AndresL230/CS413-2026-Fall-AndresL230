@@ -207,31 +207,48 @@ docstring.
 
 ## Public deployment checks
 
-Run on 2026-12-14 (UTC) against the live deployment at
-<https://lambda.andresl.dev>, served from commit `091a46b` by
-`deploy/run-public.sh` (waitress on `127.0.0.1:8000`, named Cloudflare tunnel
-`lambda-studio`, `cloudflared` 2026.11.2) on the development PC (CachyOS
-Linux, Python 3.14.10). Before going live, the full suite was re-run on that
-PC at the same commit: 998 passed (992 in the first run, with the 6
-`test_30_e2e_browser` tests skipped until `npm ci --prefix tests` installed
-`playwright-core`, then those 6 passed too).
+<https://lambda.andresl.dev> is served from a **Daytona sandbox**
+(`lambda-studio`: Debian 13, Python 3.14.10, 1 vCPU, 1 GiB, region `us`;
+auto-stop and auto-pause off, auto-delete off, no TTL) through the named
+Cloudflare tunnel `lambda-studio`, with `cloudflared` 2026.11.2 using HTTP/2
+(the sandbox blocks UDP, so QUIC cannot connect). The app is commit
+`18752af`, supervised by `deploy/keep-running.sh`. It moved from the
+student's PC on 2026-12-14; README "Public deployment" has the details.
 
 No credentials appear below: `deploy/public_check.py` creates throwaway
 `chk_<hex>` accounts with random passwords and prints only cookie names and
 flags, never values.
 
+### Move from the PC to the sandbox (2026-12-14, UTC)
+
+| Time | Step | Result |
+| --- | --- | --- |
+| just before 07:15:45 | `run-public.sh` on the PC stopped with SIGTERM | app, tunnel and backup loop all exited; no `cloudflared` left on the PC |
+| 07:15:45 | `admin backup` on the PC | `studio-20261214T071545Z.sqlite3`: accounts=4, programs=1, collections=0, cases=0; `result: OK` |
+| 07:15:45–07:15:59 | Backup copied into the sandbox | SHA-256 identical on both sides |
+| 07:15:59 | `admin init`, then `admin restore --yes` in the sandbox | backup validated before the swap; counts 4 / 1 / 0 / 0; `result: OK` |
+| 07:16:00 | `admin check` in the sandbox | schema version 1, `result: OK` |
+| 07:16:07 | `keep-running.sh` started `run-public.sh` | app up on `127.0.0.1:8000`; tunnel registered 4 connections, `protocol=http2` |
+| about 07:19:40 | `admin check` with the app running | journal mode `wal`, `result: OK` |
+
+**One connector only.** `cloudflared tunnel info lambda-studio`, run on the
+PC after the move, listed exactly one connector, with origin IP
+206.223.225.10 (the sandbox's public address, as `api.ipify.org` reports
+from inside it), and `pgrep cloudflared` on the PC found nothing. After
+the crash test below it again listed exactly one connector (a new connector
+ID, the same origin IP).
+
 ### Where each check ran from
 
-| Check | Ran from | Network path |
-| --- | --- | --- |
-| `public_check.py` (full run, `--save-state`, `--after-restart`) | the development PC | public DNS → Cloudflare edge over HTTPS (TLS verified) → tunnel → app. It leaves through Cloudflare but **starts on the host's own network**, so it is not by itself a check from another network. |
-| Fetch of `/signin`, `/api/v1/health`, `/api/v1/programs` | a web-fetch service outside the host's network | Internet → Cloudflare → tunnel → app |
-| Phone over mobile data: register, sign in, save | **not done yet; the student does this by hand** (see below) | |
+The checks below ran on the student's PC. The app now runs in the Daytona
+sandbox, so these requests come **from a different network than the host**:
+PC → public DNS → Cloudflare edge over HTTPS (certificate verified) →
+tunnel → sandbox.
 
-### 1. Full run: `python3 deploy/public_check.py https://lambda.andresl.dev`
+### 1. Full run with cleanup: `python3 deploy/public_check.py https://lambda.andresl.dev --cleanup`
 
-Started 2026-12-14T05:55:01Z. **31 PASS, 0 FAIL, 2 SKIP** (8 and 9 are
-skipped by design in a plain full run).
+Started 2026-12-14T07:20:00Z. **32 PASS, 0 FAIL, 1 SKIP** (8 is skipped by
+design in a plain full run).
 
 ```
 PASS   1a   TLS handshake, certificate verified                        -               TLSv1.3; cert valid for lambda.andresl.dev; issuer Let's Encrypt; expires Mar 13 16:52:59 2027 GMT
@@ -241,19 +258,19 @@ PASS   1d   GET /presentation (public): HTML                           200      
 PASS   2    GET /api/v1/health                                         200             body status='ok' version='1.1'
 PASS   3a1  A: GET /auth/csrf (anonymous token)                        200             scope='anonymous'
 PASS   3a2  Anonymous CSRF cookie attributes                           200             __Host-csrf: Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=900; Expires
-PASS   3a3  A: POST /auth/register chk_002e9966b4dc                    202             accepted
-PASS   3a4  A: POST /auth/login                                        200             user id usr_71f258efa5cd9a3d; new session-bound CSRF token received
+PASS   3a3  A: POST /auth/register chk_562132001803                    202             accepted
+PASS   3a4  A: POST /auth/login                                        200             user id usr_374eefc614533e81; new session-bound CSRF token received
 PASS   3a5  A: session cookie attributes                               200             __Host-session: Secure; HttpOnly; SameSite=Strict; Path=/
-PASS   3a6  A: GET /auth/me with the session                           200             signed in as chk_002e9966b4dc
+PASS   3a6  A: GET /auth/me with the session                           200             signed in as chk_562132001803
 PASS   3b1  B: GET /auth/csrf (anonymous token)                        200             scope='anonymous'
-PASS   3b3  B: POST /auth/register chk_5634eb79e7d5                    202             accepted
-PASS   3b4  B: POST /auth/login                                        200             user id usr_ef0b48ac5da6de21; new session-bound CSRF token received
+PASS   3b3  B: POST /auth/register chk_307a8e22134b                    202             accepted
+PASS   3b4  B: POST /auth/login                                        200             user id usr_3310f2a0824a168a; new session-bound CSRF token received
 PASS   3b5  B: session cookie attributes                               200             __Host-session: Secure; HttpOnly; SameSite=Strict; Path=/
-PASS   3b6  B: GET /auth/me with the session                           200             signed in as chk_5634eb79e7d5
-PASS   4a   A: POST /api/v1/programs (create)                          201             id prg_a55ed5cb9b10cd0b revision 1
+PASS   3b6  B: GET /auth/me with the session                           200             signed in as chk_307a8e22134b
+PASS   4a   A: POST /api/v1/programs (create)                          201             id prg_ab3b332798e40f06 revision 1
 PASS   4b   A: GET /api/v1/programs/{id} (read back)                   200             same source and revision 1
 PASS   4c   A: ETag is strong and equals the revision                  200             ETag "1"
-PASS   4d   A: GET /api/v1/programs (list)                             200             1 program(s), includes prg_a55ed5cb9b10cd0b
+PASS   4d   A: GET /api/v1/programs (list)                             200             1 program(s), includes prg_ab3b332798e40f06
 PASS   5    No cookie: GET /programs and /programs/{id}                401/401         error=authentication_required/authentication_required
 PASS   6a   B: GET A's program vs a made-up ID                         404/404         error=record_not_found; bodies byte-identical: True
 PASS   6b   B: list does not show A's program                          200             B has 0 program(s)
@@ -264,56 +281,70 @@ PASS   7c   A: POST /programs with a foreign Origin                    403      
 PASS   7d   A: POST /programs with no Origin                           403             error=origin_rejected (expected origin_rejected)
 PASS   7e   A: list afterwards shows nothing was created               200             1 program(s), unchanged: True
 SKIP   8    Persistence across a restart                               -               run with --save-state, restart, then --after-restart
-SKIP   9    Cleanup                                                    -               program prg_a55ed5cb9b10cd0b left in account chk_002e9966b4dc; use --cleanup
+PASS   9    --cleanup: DELETE the test program                         204/404         deleted prg_ab3b332798e40f06
 PASS   10a  A: POST /auth/logout, then the old cookie                  204/401         error=authentication_required
 PASS   10b  B: POST /auth/logout, then the old cookie                  204/401         error=authentication_required
 ```
 
-### 2. Persistence across a deployment restart
+### 2. Persistence across a crash and automatic restart
 
-Phase 1, `--save-state`, started 2026-12-14T05:55:08Z: the same full run
-with two new accounts (`chk_68bbc3fb8a11`, `chk_cd0e388d3ee7`), **30 PASS,
-0 FAIL, 1 SKIP** (the SKIP is check 8 recording "phase 1 done"; check 3a–7e
-lines were identical in result to run 1). Account A kept its program
-`prg_1c9c58a8c02a37b2` and stayed signed in; the state file (mode 600) was
-written outside the repository, in `~/lambda-studio/`.
+Phase 1, `--save-state`, started 2026-12-14T07:20:10Z: the same full run
+with two new accounts, **30 PASS, 0 FAIL, 1 SKIP** (the SKIP is check 8
+recording "phase 1 done"). Account A kept a program and stayed signed in;
+the state file (mode 600) was written on the PC, outside the repository.
 
-Restart: `run-public.sh` was stopped with SIGTERM. Its trap stopped the
-backup loop, the tunnel and the app; while it was down the public URL
-answered Cloudflare's `530`. It was then started again, and
-`/api/v1/health` answered `200` over the public URL a few seconds later.
+Crash: at 07:20:19 the app process (`server.py`) in the sandbox was killed
+with **SIGKILL**. Observed, from `supervisor.log`, `run-public.log` and
+polling `/api/v1/health` over the public URL:
 
-Phase 2, `--after-restart`, started 2026-12-14T05:55:35Z: **6 PASS, 0 FAIL,
+| Time (UTC) | Event |
+| --- | --- |
+| 07:20:19 | app killed with `kill -KILL` |
+| 07:20:21 | `run-public.sh` saw the app exit, stopped the tunnel and backup loop, exited 1; the supervisor logged it |
+| 07:20:23–07:20:28 | public URL answered Cloudflare's `530` (no origin) |
+| 07:20:26 | supervisor started `run-public.sh` again (5 s backoff) |
+| 07:20:27 | app up, tunnel started (a new backup was taken at start) |
+| 07:20:30 | public `/api/v1/health` answered `200` again: about **11 s** of downtime |
+
+Phase 2, `--after-restart`, started 2026-12-14T07:20:36Z: **6 PASS, 0 FAIL,
 0 SKIP**.
 
 ```
 PASS   8a   GET /api/v1/health                                         200             body status='ok' version='1.1'
 PASS   8b   A's OLD session cookie after the restart                   401             error=authentication_required (sessions end on restart)
-PASS   8c   A: sign in again as chk_68bbc3fb8a11                       200             new session
-PASS   8d   A: program survived the restart                            200             prg_1c9c58a8c02a37b2 revision 1 (saved 1); same name and source: True
-PASS   8e   A: DELETE the test program                                 204/404         deleted prg_1c9c58a8c02a37b2
+PASS   8c   A: sign in again as chk_f58f5ea1524f                       200             new session
+PASS   8d   A: program survived the restart                            200             prg_98457a739764fc28 revision 1 (saved 1); same name and source: True
+PASS   8e   A: DELETE the test program                                 204/404         deleted prg_98457a739764fc28
 PASS   8f   A: POST /auth/logout, then the old cookie                  204/401         error=authentication_required
 ```
 
-This shows the documented restart behavior through the real deployment:
-accounts and saved records are in the SQLite file and survive; sessions are
-in memory and end, so the old cookie gets `401`.
+Saved data survived the crash (it is in the SQLite file), and the old
+session cookie got `401` because sessions live only in the app's memory, as
+documented.
 
-### 3. Fetch from outside the host's network
+### 3. Backup copied out of the sandbox
 
-A web-fetch service on another network (not the development PC) fetched
-three URLs on 2026-12-14:
+The newest automatic backup in the sandbox,
+`studio-20261214T072027Z.sqlite3`, was copied to the PC with the command in
+README "Backups" (base64 through `daytona-v0 exec`). Its SHA-256 matched on
+both sides, and `admin check` on the copy gave `result: OK` (accounts=8,
+programs=2: the 4 migrated accounts plus the check script's throwaway
+accounts).
 
-| URL | Result |
-| --- | --- |
-| `https://lambda.andresl.dev/signin` | `200`, `text/html`, title "Sign in · LAMBDA Studio", with the username/password form and the "Create one" link to `/register` |
-| `https://lambda.andresl.dev/api/v1/health` | `200`, `application/json`, body `{"status": "ok", "version": "1.1"}` |
-| `https://lambda.andresl.dev/api/v1/programs` (no cookie) | `401` (the unauthenticated library request is rejected) |
+### Earlier: the same checks with the app on the PC
+
+Before the move, on 2026-12-14 from 05:55Z, the app ran on the PC
+(commit `091a46b`) behind the same tunnel and hostname. The same script
+gave: full run **31 PASS, 0 FAIL, 2 SKIP**; `--save-state` **30 PASS, 0
+FAIL, 1 SKIP**; a clean stop and start of `run-public.sh`; `--after-restart`
+**6 PASS, 0 FAIL**. Those runs started on the host's own network. A
+web-fetch service on another network also loaded `/signin` (`200`, the
+sign-in form), `/api/v1/health` (`200`, `{"status": "ok", "version":
+"1.1"}`) and `/api/v1/programs` without a cookie (`401`).
 
 ### Still to do by hand (student)
 
-From a phone on **mobile data** (Wi-Fi off, so it is a different network
-from the host):
+From a phone on **mobile data** (Wi-Fi off):
 
 1. Open <https://lambda.andresl.dev>; it should show the sign-in page with
    the padlock (valid certificate).

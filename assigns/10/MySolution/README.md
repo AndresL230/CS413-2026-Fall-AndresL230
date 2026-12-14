@@ -20,7 +20,8 @@ source and expected outcomes but never runs them. The studio runs test cases
 by sending each saved source snapshot to `POST /rpc`.
 
 The same process is also served publicly at **<https://lambda.andresl.dev>**
-through a Cloudflare tunnel from the student's PC, while that PC is on. See
+through a Cloudflare tunnel from a Daytona cloud sandbox, until 2026-12-21;
+the student's PC does not need to be on. See
 [Public deployment](#public-deployment) for how it is served, who can
 register, backups and the outside checks. The project video is at
 <https://lambda.andresl.dev/presentation>.
@@ -35,40 +36,57 @@ register, backups and the outside checks. The project video is at
 | [`EXPLANATION.md`](EXPLANATION.md) | Project explanation, including the architecture diagram |
 | [`TESTING.md`](TESTING.md) | Requirement-to-test mapping and observed results |
 | [`AI-TRANSCRIPT.md`](AI-TRANSCRIPT.md) | How AI was used and what was reviewed |
-| [`deploy/`](deploy/) | Public deployment: `run-public.sh`, the tunnel config template, `public_check.py` |
+| [`deploy/`](deploy/) | Public deployment: `run-public.sh`, `keep-running.sh` (restarts it), the tunnel config template, `public_check.py` |
 
 ## Public deployment
 
 **URL: <https://lambda.andresl.dev>**
 
-The app runs on the student's own PC (Arch Linux under WSL2) and is published
-through a Cloudflare named tunnel. It is up only while that PC is on and
-awake and `deploy/run-public.sh` is running in a terminal. There is no uptime
-guarantee. It is best effort: the PC will be kept on and the script running
-as much as possible during the instructor's review window. If the page shows
-a Cloudflare error page (502 or 530, "tunnel" or "origin" errors), the PC or
-the script is off; try again later.
+The app runs in a **Daytona sandbox** (a cloud Linux container: Debian 13,
+Python 3.14.10, 1 vCPU, 1 GiB memory, 3 GiB disk, region `us`) named
+`lambda-studio`, and is published through a Cloudflare named tunnel. It
+moved there from the student's PC on 2026-12-14 at 07:16 UTC so that it
+stays up through the review window, **until 2026-12-21**, without the PC
+being on.
+
+- The sandbox was created with **auto-stop and auto-pause off**, **auto-delete
+  off** and **no time-to-live**, so Daytona never stops or deletes it on its
+  own. Auto-archive cannot be turned off; it is set to Daytona's maximum (30
+  days) and only applies to a sandbox that is already stopped.
+- `deploy/keep-running.sh` supervises `deploy/run-public.sh` and **restarts
+  it within seconds if it exits** (a crash of the app, the tunnel or the
+  backup loop). Tested: after a `kill -9` of the app the site was back in
+  about 11 seconds (TESTING.md, "Public deployment checks").
+- There is still no uptime guarantee. If Daytona itself restarts the
+  sandbox (host maintenance, or someone stops and starts it), every process
+  in it ends and nothing starts them again automatically; the deployment
+  then has to be started by hand (see [Start and stop](#start-and-stop)).
+  If the page shows a Cloudflare error page (502 or 530, "tunnel" or
+  "origin" errors), that is what happened; try again later.
 
 ### How it is served
 
 ```
-browser ──HTTPS──> Cloudflare edge ──named tunnel──> cloudflared (on the PC) ──HTTP──> waitress, 127.0.0.1:8000
-                   TLS ends here     outbound-only connection,                loopback only, inside the PC
-                                     opened by the PC
+browser ──HTTPS──> Cloudflare edge ──named tunnel──> cloudflared (in the sandbox) ──HTTP──> waitress, 127.0.0.1:8000
+                   TLS ends here     outbound-only connection,                     loopback only, inside the sandbox
+                                     opened by the sandbox (HTTP/2 over TCP 7844)
 ```
 
 - **TLS** is handled by Cloudflare's edge certificate for
-  `lambda.andresl.dev`. Between the edge and the PC, traffic runs inside the
-  tunnel's own encrypted connection. The last hop, cloudflared to the app,
-  is plain HTTP over loopback inside the PC.
-- **No inbound ports are opened.** There is no router port forwarding and
-  no firewall rule. cloudflared opens outbound connections to Cloudflare, and
-  requests come back over them. The PC's IP address is not published:
-  `lambda.andresl.dev` is a proxied CNAME to the tunnel
+  `lambda.andresl.dev`. Between the edge and the sandbox, traffic runs inside
+  the tunnel's own encrypted connection. The last hop, cloudflared to the
+  app, is plain HTTP over loopback inside the sandbox.
+- **HTTP/2, not QUIC.** The sandbox's network blocks outbound UDP, so
+  cloudflared's default QUIC transport cannot connect. The sandbox's tunnel
+  config sets `protocol: http2` (TCP port 7844), and the edge connections
+  register over HTTP/2.
+- **No inbound ports are opened.** cloudflared opens outbound connections
+  to Cloudflare, and requests come back over them. The sandbox's IP address
+  is not published: `lambda.andresl.dev` is a proxied CNAME to the tunnel
   (`<UUID>.cfargotunnel.com`).
-- **The app is not reachable on the LAN.** It binds to `127.0.0.1` only.
-  (WSL2 forwards `localhost` to the Windows side of the same PC, which is
-  still the same machine, not the network.)
+- **The app is reachable only through the tunnel.** It binds to `127.0.0.1`
+  inside the sandbox. The sandbox was created without `--public`, so
+  Daytona's own preview URLs need the owner's Daytona credentials.
 - **waitress** serves the app: a production WSGI server with a pool of 8
   worker threads, no debugger and no reloader. Werkzeug's development server
   is not used anywhere, locally or in public.
@@ -80,7 +98,7 @@ run. `deploy/run-public.sh` sets only these variables:
 
 | Variable | Value | Why |
 | --- | --- | --- |
-| `STUDIO_HOST` | `127.0.0.1` | Only cloudflared, on the same PC, connects to the app |
+| `STUDIO_HOST` | `127.0.0.1` | Only cloudflared, in the same sandbox, connects to the app |
 | `STUDIO_PORT` | `8000` | Must match `service:` in the tunnel config |
 | `STUDIO_SECURE_COOKIES` | `1` | HTTPS mode: `__Host-` cookie names and `Secure` |
 | `STUDIO_ALLOWED_ORIGINS` | `https://lambda.andresl.dev` | The one exact origin accepted on unsafe requests |
@@ -115,6 +133,9 @@ run. `deploy/run-public.sh` sets only these variables:
 
 ### One-time setup
 
+The tunnel was created once, on the student's PC (where `cloudflared
+tunnel login` could open a browser); the sandbox only runs it.
+
 `andresl.dev` already uses Cloudflare's nameservers. `lambda.andresl.dev`
 has no DNS record until the `route dns` step creates one (a proxied CNAME to
 the tunnel).
@@ -144,21 +165,87 @@ anything else gets a `404` from cloudflared. To check the file:
 cloudflared tunnel --config ~/.cloudflared/lambda-studio.yml ingress validate
 ```
 
-Finally the virtual environment, from `MySolution/` (the same as
-[Setup](#setup); `requirements.txt` includes waitress):
+### The Daytona sandbox
+
+Done once from the PC with the Daytona CLI (`daytona-v0`, v0.240.0, logged
+in with `daytona-v0 login`):
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+daytona-v0 create --name lambda-studio --snapshot daytona-small --target us \
+  --auto-stop 0 --auto-archive 0 --auto-delete -1 --ttl 0
+daytona-v0 info lambda-studio -f json   # autoStopInterval 0, autoPauseInterval 0,
+                                        # autoDeleteInterval -1, autoArchiveInterval 43200
 ```
+
+(`--auto-pause` cannot be given together with `--auto-stop`; it came out as
+`0` on this container sandbox.) Then, inside the sandbox (`daytona-v0 exec
+lambda-studio -- bash -c '...'`, or `daytona-v0 ssh lambda-studio`):
+
+```bash
+git clone https://github.com/AndresL230/CS413-2026-Fall-AndresL230.git ~/cs413
+cd ~/cs413/assigns/10/MySolution
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+mkdir -p ~/.local/bin
+curl -fsSL -o ~/.local/bin/cloudflared \
+  https://github.com/cloudflare/cloudflared/releases/download/2026.11.2/cloudflared-linux-amd64
+chmod 755 ~/.local/bin/cloudflared
+```
+
+**Tunnel credentials** were copied from the PC into the sandbox's
+`~/.cloudflared/` (directory `0700`, files `0600`), outside the clone, by
+piping them base64-encoded through `daytona-v0 exec`; they were never
+written into the repository. Only two files were copied:
+`<UUID>.json` and a sandbox version of `lambda-studio.yml`
+(`credentials-file: /home/daytona/.cloudflared/<UUID>.json`, plus
+`protocol: http2`). `cert.pem` stays on the PC: running a tunnel does not
+need it.
+
+**The database** was moved with the admin CLI: the PC deployment was
+stopped first (so nothing could change after the backup), a backup was
+taken on the PC, copied in, checked by SHA-256, restored in the sandbox and
+checked:
+
+```bash
+# on the PC
+.venv/bin/python -m studio_db.admin backup --db ~/lambda-studio/data/studio.sqlite3 --dir ~/lambda-studio/backups
+# in the sandbox
+.venv/bin/python -m studio_db.admin init    --db ~/lambda-studio/data/studio.sqlite3
+.venv/bin/python -m studio_db.admin restore --db ~/lambda-studio/data/studio.sqlite3 --yes <copied backup>
+.venv/bin/python -m studio_db.admin check   --db ~/lambda-studio/data/studio.sqlite3    # result: OK
+```
+
+The restored database had the same counts as the PC's (4 accounts, 1
+program) and passed `check`. The copied backup is kept in the sandbox as
+`~/lambda-studio/backups/migrated-from-pc-<UTC time>.sqlite3`. The PC's
+copy in `~/lambda-studio/` is no longer served and is stale from that
+moment on.
 
 ### Start and stop
 
+In the sandbox the deployment runs under the supervisor, detached from any
+terminal. From the PC:
+
 ```bash
-deploy/run-public.sh          # from MySolution/; it also works from any directory
+# start (if it is not running, e.g. after Daytona restarted the sandbox)
+daytona-v0 exec lambda-studio -- bash -c 'cd ~/cs413 && setsid nohup assigns/10/MySolution/deploy/keep-running.sh >/dev/null 2>&1 </dev/null &'
+# status
+daytona-v0 exec lambda-studio -- bash -c 'pgrep -af "keep-running|run-public|server.py|cloudflared"; tail -5 ~/lambda-studio/logs/supervisor.log'
+# restart the deployment (the supervisor starts it again within seconds)
+daytona-v0 exec lambda-studio -- pkill -TERM -f deploy/run-public.sh
+# stop everything (supervisor, app, tunnel, backup loop)
+daytona-v0 exec lambda-studio -- pkill -TERM -f deploy/keep-running.sh
 ```
 
-Stop it with **Ctrl+C**; it prints `stopped`. In order, the script:
+(The CLI call that starts it may not return, because the CLI waits on the
+detached process's output; the deployment keeps running after the call is
+interrupted.) Check with `cloudflared tunnel info lambda-studio` on the PC
+that exactly **one** connector serves the tunnel; never start
+`run-public.sh` on the PC while the sandbox serves it, or two copies with two
+different databases would answer at random.
+
+`deploy/run-public.sh` itself can also be run by hand in a terminal, as it
+was on the PC; stop it with **Ctrl+C** and it prints `stopped`. In order,
+the script:
 
 1. checks that cloudflared, curl, the tunnel config and the virtual
    environment (with waitress) are there, and that nothing else is
@@ -175,6 +262,12 @@ If any of the three processes exits, the script stops the other two and
 exits, so a half-running deployment does not stay up. Ctrl+C stops all of
 them: the backup loop, then the tunnel, then the app.
 
+`deploy/keep-running.sh` runs `run-public.sh` in its own process group.
+When `run-public.sh` exits for any reason, the supervisor stops whatever is
+left of that process group, logs the exit, and starts it again after 5
+seconds; repeated quick failures back off 5, 10, 20, 40 and then 60
+seconds, and a run that lasted 10 minutes resets the delay.
+
 Logs, appended on every run, in `~/lambda-studio/logs/` (mode `0700`):
 
 | File | Contents |
@@ -182,21 +275,22 @@ Logs, appended on every run, in `~/lambda-studio/logs/` (mode `0700`):
 | `app.log` | The app and waitress: startup settings, errors. Never passwords, session IDs, CSRF tokens or request bodies. |
 | `tunnel.log` | cloudflared: connections to the edge, reconnects |
 | `backup.log` | One line per backup: `backup ok` or `BACKUP FAILED` |
+| `supervisor.log` | `keep-running.sh`: each start of `run-public.sh`, its exit status and the restart delay |
+| `run-public.log` | `run-public.sh`'s own progress lines |
 
-There is no systemd or cron under this WSL setup, so nothing restarts the
-script after a crash, a reboot, `wsl --shutdown` or closing the terminal.
-While the deployment should be up, keep the terminal open and stop Windows
-from sleeping.
+There is no systemd in the sandbox, and nothing starts the supervisor when
+the sandbox boots, so a restart of the sandbox itself (not of the app) needs
+the start command above.
 
 ### Database location
 
-`~/lambda-studio/data/studio.sqlite3` (directory `0700`, file `0600`, with
-its `-wal` and `-shm` files next to it while the app runs). It is outside the
-repository and outside any temporary directory, so it survives restarts of
-the script, of WSL and of Windows; `git clean`, a new checkout or a cleared
-`/tmp` do not touch it. It is a separate database from the local development
-one in `data/`. Deleting the WSL distribution would delete it, which is
-another reason to keep a backup off the PC.
+`/home/daytona/lambda-studio/data/studio.sqlite3` in the sandbox (directory
+`0700`, file `0600`, with its `-wal` and `-shm` files next to it while the
+app runs). It is outside the clone and outside any temporary directory, so
+it survives restarts of the app, of the supervisor and of the sandbox
+(stopping a Daytona sandbox keeps its filesystem); `git pull`, a new clone or
+a cleared `/tmp` do not touch it. **Deleting the sandbox deletes it**, so
+copy a backup off first (below).
 
 ### Backups
 
@@ -213,23 +307,37 @@ safe while the app serves requests. A manual backup at any time:
 A manual backup made into that directory counts toward the 28. To keep one
 out of the rotation, write it elsewhere with `--out FILE`.
 
-**No backups are taken while the PC is off or the script is stopped.** All
-backups are on the same PC as the database, so a disk failure or a deleted
-WSL distribution would take both. From time to time, copy the newest backup
-off the PC to **private** storage that only you can read. Never put a backup
+**No backups are taken while the script is stopped.** All automatic
+backups are in the same sandbox as the database, so losing the sandbox
+would take both. From time to time, copy the newest backup out of the
+sandbox to **private** storage that only you can read. From the PC (compare
+the two SHA-256 sums before trusting the copy):
+
+```bash
+F=$(daytona-v0 exec lambda-studio -- bash -c 'ls -1t ~/lambda-studio/backups/studio-*.sqlite3 | head -1' | tr -d '\r\n ')
+mkdir -p -m 700 ~/lambda-studio/from-sandbox
+daytona-v0 exec lambda-studio -- base64 -w0 "$F" | tr -d '\r\n ' | base64 -d > ~/lambda-studio/from-sandbox/"$(basename "$F")"
+daytona-v0 exec lambda-studio -- sha256sum "$F"; sha256sum ~/lambda-studio/from-sandbox/"$(basename "$F")"
+```
+
+Never put a backup
 on public or shared storage, and never commit one to git: a backup holds every
 account's Argon2id verifier, and verifiers allow offline password guessing
 (see [Handling backups](#handling-backups)).
 
 ### Restore
 
+In the sandbox (`daytona-v0 ssh lambda-studio`, then from
+`~/cs413/assigns/10/MySolution`):
+
 ```bash
-# 1. stop deploy/run-public.sh with Ctrl+C
+# 1. stop the supervisor and the deployment
+pkill -TERM -f deploy/keep-running.sh
 # 2. pick a backup and restore it
 ls -1 ~/lambda-studio/backups/
 .venv/bin/python -m studio_db.admin restore --db ~/lambda-studio/data/studio.sqlite3 ~/lambda-studio/backups/studio-<UTC time>.sqlite3 --yes
-# 3. start again
-deploy/run-public.sh
+# 3. start again (detached, under the supervisor)
+cd ~/cs413 && setsid nohup assigns/10/MySolution/deploy/keep-running.sh >/dev/null 2>&1 </dev/null &
 ```
 
 Always pass `--db ~/lambda-studio/data/studio.sqlite3`: without it,
@@ -248,11 +356,14 @@ lost, and a password changed after the backup reverts to the older one.
 
 - **Tunnel credentials** stay in `~/.cloudflared/`, outside the repository:
   `cert.pem` (written by `tunnel login`; it can create and delete tunnels
-  and DNS records in the zone) and `<UUID>.json` (anyone holding it can run
-  this tunnel and serve `lambda.andresl.dev`). The real config
-  `~/.cloudflared/lambda-studio.yml` holds only the UUID and a file path, and
-  stays there too. Only the template `deploy/cloudflared-tunnel.example.yml`
-  is in git.
+  and DNS records in the zone; on the PC only) and `<UUID>.json` (anyone
+  holding it can run this tunnel and serve `lambda.andresl.dev`; on the PC
+  and in the sandbox). The real config `~/.cloudflared/lambda-studio.yml`
+  holds only the UUID, a file path and the protocol, and stays there too.
+  Only the template `deploy/cloudflared-tunnel.example.yml` is in git.
+  Daytona, as the host, can technically read the sandbox's files, so the
+  `<UUID>.json` there is trusted to Daytona until the sandbox is deleted
+  and the tunnel is deleted or its credentials rotated.
 - **`.gitignore`** catches these files if one is ever copied into the
   repository by mistake: `*.pem`, `cert.json`, `.env`, `.env.*`,
   `.cloudflared/`, `deploy/*.json`, `*-credentials.json`, and `deploy/*.yml` /
@@ -264,8 +375,29 @@ lost, and a password changed after the backup reverts to the older one.
   the `HttpOnly` cookie and CSRF tokens only in JSON bodies and the
   `X-CSRF-Token` header, never in URLs. Passwords, session IDs and tokens are
   never logged.
-- **Deployment data** (database, backups, logs) is in `~/lambda-studio/`,
-  outside the repository.
+- **Deployment data** (database, backups, logs) is in `~/lambda-studio/`
+  in the sandbox, outside the clone.
+
+### Cost and shutting down after 2026-12-21
+
+Daytona bills a running sandbox per minute for CPU and memory; storage up
+to 5 GiB is free. At the listed rates at the time ($0.0504 per vCPU-hour,
+$0.0162 per GiB-hour of memory), 1 vCPU and 1 GiB is about **$0.067 an
+hour, roughly $1.60 a day**, so about **$12** from 2026-12-14 to the end of
+2026-12-21. A stopped sandbox is not billed for CPU or memory.
+
+After the review window, from the PC:
+
+```bash
+# 1. keep a final backup (the copy command under Backups), then
+daytona-v0 delete lambda-studio          # ends billing; deletes the database, backups and the copied credentials
+cloudflared tunnel cleanup lambda-studio # drop stale connections, if any
+cloudflared tunnel delete lambda-studio  # the credentials file becomes useless
+```
+
+Then remove the `lambda.andresl.dev` CNAME in the Cloudflare dashboard (DNS
+for `andresl.dev`), and delete `~/.cloudflared/<UUID>.json` and
+`~/.cloudflared/lambda-studio.yml` on the PC.
 
 ### Who can register
 
@@ -326,7 +458,8 @@ it at most about 4 times in 15 minutes.
 
 ```bash
 python3 deploy/public_check.py https://lambda.andresl.dev --save-state
-#   stop deploy/run-public.sh with Ctrl+C and start it again
+#   restart the deployment; in the sandbox the supervisor restarts it, e.g.
+#   daytona-v0 exec lambda-studio -- pkill -TERM -f deploy/run-public.sh
 python3 deploy/public_check.py https://lambda.andresl.dev --after-restart
 ```
 
@@ -1015,16 +1148,16 @@ specified in [`Assig07/RPC.md`](Assig07/RPC.md).
 - **No production operations:** no monitoring or alerting, no log rotation
   or retention policy. The app itself speaks plain HTTP on loopback; HTTPS
   comes from Cloudflare in front of it.
-- **Availability depends on one PC.** The public site is up only while the
-  student's PC is on and awake and `deploy/run-public.sh` is running. There
-  is no systemd or cron under this WSL setup, so nothing restarts it after a
-  crash or a reboot.
+- **Availability depends on one sandbox.** The public site runs in one
+  Daytona sandbox. `deploy/keep-running.sh` restarts the deployment after a
+  crash, but nothing starts it again if Daytona restarts the sandbox itself,
+  and there is no second replica.
 - **Sessions end on every restart.** Sessions, CSRF contexts, throttle
   counters and list cursors are in one process's memory. Every restart of
   the app signs everyone out (saved data is not affected), and a second
   process could not share them.
-- **Backups are on the same PC** as the database unless someone copies them
-  elsewhere, and none are taken while the PC is off.
+- **Backups are in the same sandbox** as the database unless someone copies
+  them elsewhere, and none are taken while the deployment is stopped.
 - **Throttling** is per client address. Behind a proxy or tunnel, if
   `STUDIO_CLIENT_IP_HEADER` is not configured, every client has the proxy's
   address and all clients share one client key; the public deployment sets
@@ -1032,7 +1165,7 @@ specified in [`Assig07/RPC.md`](Assig07/RPC.md).
   addresses is limited only per address; the 15-character minimum and the
   blocklist are the defense there. Library routes and `/rpc` are not rate
   limited.
-- **`/rpc` is public.** Anyone who reaches the site can have the PC evaluate
+- **`/rpc` is public.** Anyone who reaches the site can have the server evaluate
   LAMBDA programs without an account, within the limits in
   [`Assig07/RPC.md`](Assig07/RPC.md).
 - **Open registration.** Anyone with the URL can create accounts; see

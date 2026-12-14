@@ -271,6 +271,13 @@ In a later session it picked up that handoff:
   `TESTING.md`, "Public deployment checks".
 - It re-ran the full suite at the current commit on Python 3.14 and 3.12
   and updated the results table in `TESTING.md`.
+- At my request it then moved the deployment off my PC into a Daytona
+  sandbox (auto-stop off), so the site stays up until 2026-12-21 without
+  my PC: it added `deploy/keep-running.sh` to restart `run-public.sh` after
+  a crash, moved the database with the admin CLI's backup and restore,
+  copied the tunnel credentials outside the repository, stopped the PC copy
+  so only one connector serves the tunnel, and re-ran the outside checks
+  including a crash-and-restart test (results in `TESTING.md`).
 
 ## What I decided and reviewed
 
@@ -299,4 +306,5 @@ the current test count and the public deployment. It is
 - Give the presentation and live walkthrough.
 - Do the phone check over mobile data (register, sign in, save) and record
   it in `TESTING.md`.
-- Keep `deploy/run-public.sh` running during the review window.
+- Delete the Daytona sandbox and the tunnel after 2026-12-21 (README,
+  "Cost and shutting down after 2026-12-21").
