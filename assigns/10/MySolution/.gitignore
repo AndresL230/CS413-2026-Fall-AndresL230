@@ -25,3 +25,11 @@ htmlcov/
 .vscode/
 .idea/
 .DS_Store
+
+# Assign10 local data: the SQLite database and backups never go in git
+data/
+backups/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
