@@ -13,4 +13,5 @@ pluggy==1.7.0
 pycparser==3.12
 Pygments==2.21.0
 pytest==9.2.0
+waitress==3.0.2
 Werkzeug==3.1.9

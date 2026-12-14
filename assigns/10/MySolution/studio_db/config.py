@@ -7,6 +7,7 @@ session IDs and CSRF tokens are random values kept in server memory.
 
 import ipaddress
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -43,6 +44,11 @@ DEFAULTS = {
     "SNAPSHOT_TTL_SECONDS": 600,
     "SNAPSHOT_MAX": 64,
 }
+
+
+# An HTTP header field name as STUDIO_CLIENT_IP_HEADER accepts it: letters,
+# digits and dashes only (no colon, space or underscore), e.g. CF-Connecting-IP.
+_HEADER_NAME = re.compile(r"[A-Za-z0-9-]+")
 
 
 class ConfigError(ValueError):
@@ -112,6 +118,9 @@ class Settings:
     argon2_time_cost: int = 2
     argon2_memory_kib: int = 19456
     argon2_parallelism: int = 1
+    # Header that carries the visitor's address when a local tunnel (cloudflared)
+    # forwards to this app; "" = off. Trusted only from loopback peers (API.md §9).
+    client_ip_header: str = ""
 
     @property
     def session_cookie(self):
@@ -144,6 +153,7 @@ class Settings:
             argon2_time_cost=_env_int(env, "STUDIO_ARGON2_TIME_COST", 2, minimum=2),
             argon2_memory_kib=_env_int(env, "STUDIO_ARGON2_MEMORY_KIB", 19456, minimum=19456),
             argon2_parallelism=_env_int(env, "STUDIO_ARGON2_PARALLELISM", 1),
+            client_ip_header=env.get("STUDIO_CLIENT_IP_HEADER", "").strip(),
         )
         values.update(overrides)
         settings = cls(**values)
@@ -151,6 +161,11 @@ class Settings:
         return settings
 
     def validate(self):
+        if self.client_ip_header and not _HEADER_NAME.fullmatch(self.client_ip_header):
+            raise ConfigError(
+                "STUDIO_CLIENT_IP_HEADER must be a header name made of letters, digits "
+                "and dashes only, such as CF-Connecting-IP (or empty to turn it off)"
+            )
         if not self.secure_cookies and not is_loopback_host(self.host):
             raise ConfigError(
                 "refusing to start: STUDIO_HOST is not a loopback address and "

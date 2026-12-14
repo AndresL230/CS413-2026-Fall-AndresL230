@@ -2,7 +2,7 @@
 
 The application never logs passwords, password verifiers, session IDs, or
 CSRF tokens on purpose: routes log only method, path, and exception type, and
-the Werkzeug access log contains only the request line. This filter is a
+the waitress server writes no access log. This filter is a
 backstop in case a future log line includes a header dump, a cookie, a JSON
 body, or an Argon2 verifier. It is installed on every root handler.
 """

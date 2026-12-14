@@ -14,6 +14,7 @@ Assign09 order (query, 413, 415, JSON, exists/owned, If-Match, body, unique,
 capacity, apply + commit).
 """
 
+import ipaddress
 import json
 import logging
 import sys
@@ -99,9 +100,40 @@ def _query_args():
     return {key: request.args.getlist(key) for key in request.args.keys()}
 
 
-def _client_ip():
-    # Proxy headers (X-Forwarded-For) are deliberately not trusted (API.md §9).
-    return request.remote_addr or "unknown"
+def _is_loopback_peer(addr):
+    try:
+        return ipaddress.ip_address(addr).is_loopback
+    except ValueError:
+        return False
+
+
+def _client_ip(header_name=""):
+    """The client address used as the throttle's client key (API.md §9).
+
+    By default this is the TCP peer (`remote_addr`); no proxy header, including
+    X-Forwarded-For, is trusted. With STUDIO_CLIENT_IP_HEADER set (e.g.
+    CF-Connecting-IP) that one header is used instead, but only when the peer
+    is a loopback address. Trust boundary: the app binds to loopback, and the
+    only intended loopback client is the local cloudflared tunnel, which
+    receives the header from Cloudflare's edge (the edge overwrites any value
+    the visitor sent). A non-loopback peer could set the header to anything,
+    so it is never trusted from one. The value must be exactly one IP address;
+    a missing, empty, comma-separated (several values, or a repeated header) or
+    unparsable value falls back to the peer address.
+    """
+    peer = request.remote_addr or "unknown"
+    if not header_name or not _is_loopback_peer(peer):
+        return peer
+    raw = (request.headers.get(header_name) or "").strip()
+    if not raw or "," in raw:
+        return peer
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        return peer
+    if getattr(addr, "ipv4_mapped", None) is not None:
+        addr = addr.ipv4_mapped  # ::ffff:192.0.2.1 and 192.0.2.1 share one key
+    return str(addr)  # canonical form, so spellings of one address share a key
 
 
 # -------------------------------------------------------- /rpc dispatcher
@@ -189,6 +221,9 @@ def create_app(settings=None, *, db=None, service=None, auth=None, limits=None,
     if rpc_app == "default":
         rpc_app = load_rpc_app()
     app.wsgi_app = RpcDispatcher(app.wsgi_app, rpc_app, origins)
+
+    def client_ip():
+        return _client_ip(settings.client_ip_header)
 
     # ------------------------------------------------------ cookies
 
@@ -330,7 +365,7 @@ def create_app(settings=None, *, db=None, service=None, auth=None, limits=None,
     @app.post(f"{P}/auth/register")
     def auth_register():
         pre_auth_guard()
-        auth.register(auth_body(), _client_ip())
+        auth.register(auth_body(), client_ip())
         return _json_response({
             "status": "accepted",
             "message": "If this username is available, the account was created. "
@@ -340,7 +375,7 @@ def create_app(settings=None, *, db=None, service=None, auth=None, limits=None,
     @app.post(f"{P}/auth/login")
     def auth_login():
         pre_auth_guard()
-        result = auth.login(auth_body(), _client_ip(),
+        result = auth.login(auth_body(), client_ip(),
                             presented_session_id=session_cookie_value(),
                             anon_context_id=csrf_cookie_value())
         resp = _json_response({"user": result.user, "csrf_token": result.csrf_token})
@@ -366,7 +401,7 @@ def create_app(settings=None, *, db=None, service=None, auth=None, limits=None,
     def auth_password():
         session = require_session()
         require_session_csrf(session)
-        result = auth.change_password(session, auth_body(), _client_ip())
+        result = auth.change_password(session, auth_body(), client_ip())
         resp = _json_response({"user": result.user, "csrf_token": result.csrf_token})
         set_session_cookie(resp, result.session_id)
         return resp

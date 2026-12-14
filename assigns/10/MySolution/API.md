@@ -65,7 +65,7 @@ Out of scope: see §22.
 | --- | --- |
 | Base URL | `http://127.0.0.1:8000/api/v1` (host and port configurable, §3) |
 | Style | REST: resource URLs, standard HTTP methods |
-| Framework | Flask 3.1 (Python 3.12 or later), one process, threaded server |
+| Framework | Flask 3.1 (Python 3.12 or later), one process, served by the waitress WSGI server with 8 worker threads (§3) |
 | Authentication | Session cookie (§6). Unsafe methods also need an allowed `Origin` and `X-CSRF-Token` (§7). Which routes need what: §4. |
 | Request bodies | `POST` and `PUT` only. Each must be a JSON **object** sent with `Content-Type: application/json`. Parameters such as `; charset=utf-8` are allowed. Exception: `POST /api/v1/auth/logout` takes no body (§8.4). |
 | Response bodies | Always JSON with `Content-Type: application/json`, except `204 No Content`, which has no body |
@@ -291,7 +291,17 @@ on the server, and nothing is signed, so the application has no signing key.
 | `STUDIO_ARGON2_TIME_COST` | `2` | Argon2id iterations (§5.4) |
 | `STUDIO_ARGON2_MEMORY_KIB` | `19456` (19 MiB) | Argon2id memory in KiB |
 | `STUDIO_ARGON2_PARALLELISM` | `1` | Argon2id lanes |
+| `STUDIO_CLIENT_IP_HEADER` | empty (off) | Name of one request header that carries the visitor's IP address when a local tunnel forwards to the app, e.g. `CF-Connecting-IP` for a Cloudflare Tunnel. Used as the throttle's client address only when the TCP peer is a loopback address and the value is exactly one IP address (§9). Letters, digits, and dashes only; any other name is a configuration error. |
 | `LAMBDA3_DIR` | `../../07/LAMBDA3` relative to `MySolution/` | Directory `lambda3.py` is imported from (§2.3.1) |
+
+An invalid setting is a configuration error: `server.py` prints
+`configuration error: ...` and exits with status `2` without serving.
+
+`server.py` serves the application with waitress, a production WSGI server
+(8 worker threads, no debugger, no reloader, no access log). Werkzeug's
+development server is never used. Waitress's own log lines go to the
+`waitress` logger and pass through the same redacting log filter as the
+application's. `SIGTERM` or `SIGINT` stops the server cleanly.
 
 The default Argon2id parameters take about 12 ms per hash on the
 development machine. [README.md](README.md) holds the benchmark.
@@ -470,7 +480,9 @@ Any non-loopback or public deployment must use HTTPS with
 When a TLS-terminating tunnel or proxy forwards to an application bound to
 loopback, the server cannot detect it, so the operator must set
 `STUDIO_SECURE_COOKIES=1` (and add the public origin to
-`STUDIO_ALLOWED_ORIGINS`).
+`STUDIO_ALLOWED_ORIGINS`). Behind a tunnel that reports the visitor's
+address in a header, the operator also sets `STUDIO_CLIENT_IP_HEADER` so the
+throttle can tell visitors apart (§9).
 
 ### 6.4 Rotation, sign-out, and invalid cookies
 
@@ -785,10 +797,37 @@ so failures sent from one address never block the same account for a
 different address. Throttle state is kept in process memory and is lost on
 restart.
 
+**Client address.** By default the client address is the TCP peer address
+(`remote_addr`). No proxy header is trusted: `X-Forwarded-For`, `Forwarded`,
+`X-Real-IP`, and `CF-Connecting-IP` are ignored.
+
+When `STUDIO_CLIENT_IP_HEADER` names a header (§3), the client address is that
+header's value, but only if all of the following hold; otherwise it is the
+peer address:
+
+1. The TCP peer is a loopback address (`127.0.0.0/8` or `::1`). A header
+   sent by any other peer is never trusted.
+2. The header is present and, after trimming spaces, not empty.
+3. The value contains no comma (a list, or a repeated header, is rejected
+   rather than guessed at).
+4. The value parses as one IPv4 or IPv6 address. It is used in canonical
+   form: IPv6 in lowercase compressed notation, and an IPv4-mapped IPv6
+   address (`::ffff:a.b.c.d`) as its IPv4 address.
+
+Trust boundary: the public deployment binds the application to loopback,
+and the only intended loopback client is the local `cloudflared` tunnel.
+Cloudflare's edge sets `CF-Connecting-IP` to the visitor's address and
+replaces any value the visitor sent, so the header can be trusted from that
+peer. Without the setting, every request through the tunnel arrives from
+`127.0.0.1` and all visitors would share one client-address key: 20 failed
+sign-ins from anyone would block sign-in for everyone for up to 15 minutes.
+Any other process on the host can also connect over loopback and set the
+header, so the setting is only for a host whose local users are trusted.
+
 | Route | Key | What is counted | Threshold `T` |
 | --- | --- | --- | --- |
 | `POST /auth/login` | Account + client: the trimmed, lowercased username (whether or not the account exists) together with the client address | Failed sign-ins (`401 invalid_credentials`) | 5 |
-| `POST /auth/login` | Client address (`remote_addr`; proxy headers are not trusted) | Failed sign-ins | 20 |
+| `POST /auth/login` | Client address (defined below) | Failed sign-ins | 20 |
 | `POST /auth/register` | Account + client: the trimmed, lowercased requested username together with the client address | Every attempt that reaches the throttle step, because outcomes are hidden | 5 |
 | `POST /auth/register` | Client address | Every attempt that reaches the throttle step | 10 |
 | `PUT /auth/password` | Account + client: the user ID together with the client address | Wrong `current_password` | 5 |
@@ -1256,7 +1295,8 @@ plus expected value).
 
 ## 18. Atomicity and concurrency
 
-The server runs Flask threaded, so requests can run at the same time. Each
+The server runs the Flask application on waitress worker threads (§3), so
+requests can run at the same time. Each
 request thread uses its own SQLite connection, configured as in §19.
 
 - **Mutations.** Every mutation runs inside one `BEGIN IMMEDIATE`
@@ -1391,9 +1431,13 @@ spaces.
 - **Single process.** Sessions, CSRF contexts, throttle state, and snapshots
   live in one process's memory. They are not shared with any other process.
 - **Throttling** limits guessing per client address, not across addresses
-  (§9). Client-address keys use the direct peer address; behind a proxy or
-  tunnel all clients share the proxy's address, so they would also share
-  throttle state. Library routes and `/rpc` are not rate limited.
+  (§9). Client-address keys use the direct peer address unless
+  `STUDIO_CLIENT_IP_HEADER` is set, which the public deployment does
+  (`CF-Connecting-IP`, trusted only from a loopback peer, §9). Behind any
+  other proxy or tunnel without that setting, all clients share the proxy's
+  address and therefore its throttle state. Each IPv6 address is its own
+  key, so a client holding many IPv6 addresses gets `T` attempts per
+  address. Library routes and `/rpc` are not rate limited.
 - **HTTPS** is not provided by the default local setup. A non-loopback
   deployment must supply HTTPS and set `STUDIO_SECURE_COOKIES=1` (§6.3).
 - **Production operations** such as monitoring, log retention, key or
