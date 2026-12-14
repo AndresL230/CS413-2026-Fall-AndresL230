@@ -1,0 +1,14 @@
+# Template for ~/.cloudflared/lambda-studio.yml (NOT used from the repo).
+#
+# Copy it outside the repository and fill in the tunnel UUID that
+# `cloudflared tunnel create lambda-studio` printed. The credentials file it
+# points to is a secret: it stays in ~/.cloudflared/ and is never committed.
+tunnel: <TUNNEL-UUID>
+credentials-file: /home/<user>/.cloudflared/<TUNNEL-UUID>.json
+
+ingress:
+  # Only this hostname reaches the app, and only the loopback port.
+  - hostname: lambda.andresl.dev
+    service: http://127.0.0.1:8000
+  # Anything else that reaches this tunnel gets a 404 from cloudflared.
+  - service: http_status:404

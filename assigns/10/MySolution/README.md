@@ -19,6 +19,12 @@ There is no proxy and no second server. The library service stores LAMBDA
 source and expected outcomes but never runs them. The studio runs test cases
 by sending each saved source snapshot to `POST /rpc`.
 
+The same process is also served publicly at **<https://lambda.andresl.dev>**
+through a Cloudflare tunnel from the student's PC, while that PC is on. See
+[Public deployment](#public-deployment) for how it is served, who can
+register, backups and the outside checks. The project video is at
+<https://lambda.andresl.dev/presentation>.
+
 ## Documents
 
 | File | Contents |
@@ -29,6 +35,320 @@ by sending each saved source snapshot to `POST /rpc`.
 | [`EXPLANATION.md`](EXPLANATION.md) | Project explanation, including the architecture diagram |
 | [`TESTING.md`](TESTING.md) | Requirement-to-test mapping and observed results |
 | [`AI-TRANSCRIPT.md`](AI-TRANSCRIPT.md) | How AI was used and what was reviewed |
+| [`deploy/`](deploy/) | Public deployment: `run-public.sh`, the tunnel config template, `public_check.py` |
+
+## Public deployment
+
+**URL: <https://lambda.andresl.dev>**
+
+The app runs on the student's own PC (Arch Linux under WSL2) and is published
+through a Cloudflare named tunnel. It is up only while that PC is on and
+awake and `deploy/run-public.sh` is running in a terminal. There is no uptime
+guarantee. It is best effort: the PC will be kept on and the script running
+as much as possible during the instructor's review window. If the page shows
+a Cloudflare error page (502 or 530, "tunnel" or "origin" errors), the PC or
+the script is off; try again later.
+
+### How it is served
+
+```
+browser ──HTTPS──> Cloudflare edge ──named tunnel──> cloudflared (on the PC) ──HTTP──> waitress, 127.0.0.1:8000
+                   TLS ends here     outbound-only connection,                loopback only, inside the PC
+                                     opened by the PC
+```
+
+- **TLS** is handled by Cloudflare's edge certificate for
+  `lambda.andresl.dev`. Between the edge and the PC, traffic runs inside the
+  tunnel's own encrypted connection. The last hop, cloudflared to the app,
+  is plain HTTP over loopback inside the PC.
+- **No inbound ports are opened.** There is no router port forwarding and
+  no firewall rule. cloudflared opens outbound connections to Cloudflare, and
+  requests come back over them. The PC's IP address is not published:
+  `lambda.andresl.dev` is a proxied CNAME to the tunnel
+  (`<UUID>.cfargotunnel.com`).
+- **The app is not reachable on the LAN.** It binds to `127.0.0.1` only.
+  (WSL2 forwards `localhost` to the Windows side of the same PC, which is
+  still the same machine, not the network.)
+- **waitress** serves the app: a production WSGI server with a pool of 8
+  worker threads, no debugger and no reloader. Werkzeug's development server
+  is not used anywhere, locally or in public.
+
+### Security settings in production
+
+The public deployment runs the same code with the same checks as a local
+run. `deploy/run-public.sh` sets only these variables:
+
+| Variable | Value | Why |
+| --- | --- | --- |
+| `STUDIO_HOST` | `127.0.0.1` | Only cloudflared, on the same PC, connects to the app |
+| `STUDIO_PORT` | `8000` | Must match `service:` in the tunnel config |
+| `STUDIO_SECURE_COOKIES` | `1` | HTTPS mode: `__Host-` cookie names and `Secure` |
+| `STUDIO_ALLOWED_ORIGINS` | `https://lambda.andresl.dev` | The one exact origin accepted on unsafe requests |
+| `STUDIO_DB_PATH` | `~/lambda-studio/data/studio.sqlite3` | Database outside the repository |
+| `STUDIO_CLIENT_IP_HEADER` | `CF-Connecting-IP` | Per-visitor throttling (below) |
+
+- **Cookies:** `__Host-session` (`Secure; HttpOnly; SameSite=Strict;
+  Path=/`, no `Domain`, no expiry date) and `__Host-csrf` (the same, plus
+  `Max-Age=900`). Browsers accept a `__Host-` cookie only with `Secure`,
+  `Path=/` and no `Domain`, so no other subdomain of `andresl.dev` can set or
+  overwrite them.
+- **Origin:** every unsafe request must carry
+  `Origin: https://lambda.andresl.dev` exactly. The loopback origins are not
+  accepted in this mode.
+- **Unchanged from local use:** Argon2id (19 MiB, 2 iterations, 1 lane) with
+  the 15-character minimum and the blocklist; server-side sessions (30 min
+  idle, 12 h absolute, in memory); a synchronizer CSRF token plus the Origin
+  check on every unsafe request; throttling of registration, sign-in and
+  password change; and per-account ownership, with the same `404` for
+  another account's record as for an unknown ID.
+- **Why `CF-Connecting-IP`:** every request reaches the app from cloudflared
+  on `127.0.0.1`. Without this setting all visitors would share one client
+  address, so one visitor's failed sign-ins or registrations would block
+  them for everyone (the client-address limits are 20 failed sign-ins and 10
+  registrations, counted over all visitors together). Cloudflare's edge sets `CF-Connecting-IP` to the visitor's
+  address and replaces any value the visitor sent. With
+  `STUDIO_CLIENT_IP_HEADER=CF-Connecting-IP` each visitor gets their own
+  throttle keys again. The app uses the header only when the TCP peer is a
+  loopback address and the value is a single valid IP address; otherwise it
+  uses the peer address. The app binds to `127.0.0.1`, so cloudflared is the
+  only intended local client.
+
+### One-time setup
+
+`andresl.dev` already uses Cloudflare's nameservers. `lambda.andresl.dev`
+has no DNS record until the `route dns` step creates one (a proxied CNAME to
+the tunnel).
+
+```bash
+sudo pacman -S cloudflared
+cloudflared tunnel login                    # browser sign-in; writes ~/.cloudflared/cert.pem
+cloudflared tunnel create lambda-studio     # prints the tunnel UUID; writes ~/.cloudflared/<UUID>.json
+cloudflared tunnel route dns lambda-studio lambda.andresl.dev
+```
+
+Then the tunnel config, which lives outside the repository:
+
+```bash
+cp deploy/cloudflared-tunnel.example.yml ~/.cloudflared/lambda-studio.yml
+chmod 600 ~/.cloudflared/lambda-studio.yml ~/.cloudflared/cert.pem ~/.cloudflared/*.json
+cloudflared tunnel list                     # shows the UUID again if needed
+```
+
+Edit `~/.cloudflared/lambda-studio.yml`: put the UUID in `tunnel:`, and set
+`credentials-file:` to the full path of `~/.cloudflared/<UUID>.json` (for
+example `/home/andre/.cloudflared/<UUID>.json`). Leave the ingress rules as
+they are: only `lambda.andresl.dev` goes to `http://127.0.0.1:8000`, and
+anything else gets a `404` from cloudflared. To check the file:
+
+```bash
+cloudflared tunnel --config ~/.cloudflared/lambda-studio.yml ingress validate
+```
+
+Finally the virtual environment, from `MySolution/` (the same as
+[Setup](#setup); `requirements.txt` includes waitress):
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+### Start and stop
+
+```bash
+deploy/run-public.sh          # from MySolution/; it also works from any directory
+```
+
+Stop it with **Ctrl+C**; it prints `stopped`. In order, the script:
+
+1. checks that cloudflared, curl, the tunnel config and the virtual
+   environment (with waitress) are there, and that nothing else is
+   listening on port 8000;
+2. creates `~/lambda-studio/data`, `backups` and `logs` (mode `0700`);
+3. creates the database if it does not exist, then runs `admin check` and
+   refuses to start if the check fails;
+4. starts `server.py` (waitress on `127.0.0.1:8000`) and waits until
+   `/api/v1/health` answers;
+5. starts `cloudflared tunnel run` with `~/.cloudflared/lambda-studio.yml`;
+6. starts the backup loop.
+
+If any of the three processes exits, the script stops the other two and
+exits, so a half-running deployment does not stay up. Ctrl+C stops all of
+them: the backup loop, then the tunnel, then the app.
+
+Logs, appended on every run, in `~/lambda-studio/logs/` (mode `0700`):
+
+| File | Contents |
+| --- | --- |
+| `app.log` | The app and waitress: startup settings, errors. Never passwords, session IDs, CSRF tokens or request bodies. |
+| `tunnel.log` | cloudflared: connections to the edge, reconnects |
+| `backup.log` | One line per backup: `backup ok` or `BACKUP FAILED` |
+
+There is no systemd or cron under this WSL setup, so nothing restarts the
+script after a crash, a reboot, `wsl --shutdown` or closing the terminal.
+While the deployment should be up, keep the terminal open and stop Windows
+from sleeping.
+
+### Database location
+
+`~/lambda-studio/data/studio.sqlite3` (directory `0700`, file `0600`, with
+its `-wal` and `-shm` files next to it while the app runs). It is outside the
+repository and outside any temporary directory, so it survives restarts of
+the script, of WSL and of Windows; `git clean`, a new checkout or a cleared
+`/tmp` do not touch it. It is a separate database from the local development
+one in `data/`. Deleting the WSL distribution would delete it, which is
+another reason to keep a backup off the PC.
+
+### Backups
+
+`run-public.sh` makes a backup **at every start, then every 6 hours while it
+runs**, into `~/lambda-studio/backups/studio-<UTC time>.sqlite3` (file
+`0600`, directory `0700`), and keeps the **newest 28** (about a week),
+deleting older ones. The backup uses SQLite's online backup API, so it is
+safe while the app serves requests. A manual backup at any time:
+
+```bash
+.venv/bin/python -m studio_db.admin backup --db ~/lambda-studio/data/studio.sqlite3 --dir ~/lambda-studio/backups
+```
+
+A manual backup made into that directory counts toward the 28. To keep one
+out of the rotation, write it elsewhere with `--out FILE`.
+
+**No backups are taken while the PC is off or the script is stopped.** All
+backups are on the same PC as the database, so a disk failure or a deleted
+WSL distribution would take both. From time to time, copy the newest backup
+off the PC to **private** storage that only you can read. Never put a backup
+on public or shared storage, and never commit one to git: a backup holds every
+account's Argon2id verifier, and verifiers allow offline password guessing
+(see [Handling backups](#handling-backups)).
+
+### Restore
+
+```bash
+# 1. stop deploy/run-public.sh with Ctrl+C
+# 2. pick a backup and restore it
+ls -1 ~/lambda-studio/backups/
+.venv/bin/python -m studio_db.admin restore --db ~/lambda-studio/data/studio.sqlite3 ~/lambda-studio/backups/studio-<UTC time>.sqlite3 --yes
+# 3. start again
+deploy/run-public.sh
+```
+
+Always pass `--db ~/lambda-studio/data/studio.sqlite3`: without it,
+`restore` targets the local development database in `data/`. `restore`
+validates the backup first, refuses while the app still has the database
+open, and keeps a safety copy of the replaced database as
+`~/lambda-studio/data/studio.sqlite3.pre-restore-<UTC time>` (mode `0600`;
+delete these copies by hand once they are not needed). Details:
+[Restore](#restore-1).
+
+After a restore **everyone must sign in again**: sessions are only in the
+app's memory and ended when it stopped. Changes made after the backup are
+lost, and a password changed after the backup reverts to the older one.
+
+### Secrets kept out of git
+
+- **Tunnel credentials** stay in `~/.cloudflared/`, outside the repository:
+  `cert.pem` (written by `tunnel login`; it can create and delete tunnels
+  and DNS records in the zone) and `<UUID>.json` (anyone holding it can run
+  this tunnel and serve `lambda.andresl.dev`). The real config
+  `~/.cloudflared/lambda-studio.yml` holds only the UUID and a file path, and
+  stays there too. Only the template `deploy/cloudflared-tunnel.example.yml`
+  is in git.
+- **`.gitignore`** catches these files if one is ever copied into the
+  repository by mistake: `*.pem`, `cert.json`, `.env`, `.env.*`,
+  `.cloudflared/`, `deploy/*.json`, `*-credentials.json`, and `deploy/*.yml` /
+  `deploy/*.yaml` except `deploy/*.example.yml`. Check with, for example,
+  `git check-ignore -v deploy/lambda-studio.yml cert.pem`.
+- **The app has no secrets to leak.** It has no signing key or API key, and
+  its settings are environment variables, none of them secret. The static
+  JavaScript sent to browsers holds no secrets. Session IDs travel only in
+  the `HttpOnly` cookie and CSRF tokens only in JSON bodies and the
+  `X-CSRF-Token` header, never in URLs. Passwords, session IDs and tokens are
+  never logged.
+- **Deployment data** (database, backups, logs) is in `~/lambda-studio/`,
+  outside the repository.
+
+### Who can register
+
+**Anyone who has the URL can create an account.** There is no invite code,
+no email address, no approval step and no identity check. If you create an
+account:
+
+- Use a **unique password of at least 15 characters** that you do not use
+  anywhere else. A passphrase of several random words, or a password manager,
+  works well.
+- **Do not put personal information** in your username, programs, test
+  collections or descriptions. The operator can read everything stored
+  except passwords.
+- **There is no password reset.** A forgotten password means a new account.
+- **Accounts and data may be deleted** at any time after the course, without
+  notice. Do not keep anything here that you need.
+
+### Presentation
+
+The project video: **<https://lambda.andresl.dev/presentation>**. That page
+is public; it needs no account. In the studio, the **Presentation** link in
+the header opens the same video in a popup. The video URL is set in one
+place, `PRESENTATION_URL` in `studio/static/site-config.js`; while it is
+empty, both show "The presentation video is not posted yet."
+
+### Outside checks
+
+`deploy/public_check.py` runs the outside checks against the public URL,
+from any machine with Python 3.12 or later. It uses only the standard
+library, so the virtual environment is not needed:
+
+```bash
+python3 deploy/public_check.py https://lambda.andresl.dev             # full run
+python3 deploy/public_check.py https://lambda.andresl.dev --cleanup   # also deletes its test program
+```
+
+It prints one `PASS`, `FAIL` or `SKIP` line per check, with the HTTP status
+codes, and exits non-zero if any check failed. It checks: TLS and the
+certificate (verified), `/`, `/signin` and `/presentation` served as HTML over
+HTTPS, health, registration and sign-in of two new accounts and the exact
+cookie names and attributes, creating, reading and listing a program, `401`
+without a session, the identical `404` for another account's program and for
+an unknown ID, `403` for a wrong token, no token, a foreign `Origin` and no
+`Origin` (with nothing created), and sign-out.
+
+It takes no credentials. Each run makes two throwaway accounts named
+`chk_<random hex>` with random passwords (`secrets.token_urlsafe`), and it
+never prints a password, session ID, CSRF token or cookie value, only cookie
+names and flags. There is no account-deletion endpoint, so the `chk_`
+accounts remain; the prefix makes them easy to recognise. Registration is
+throttled to 10 per address per 15 minutes and each run registers 2, so run
+it at most about 4 times in 15 minutes.
+
+**Persistence across a restart** takes two phases with a restart between:
+
+```bash
+python3 deploy/public_check.py https://lambda.andresl.dev --save-state
+#   stop deploy/run-public.sh with Ctrl+C and start it again
+python3 deploy/public_check.py https://lambda.andresl.dev --after-restart
+```
+
+`--save-state` runs the full check, keeps account A signed in and keeps its
+program, then writes `~/lambda-studio/check-state.json` (mode `0600`; another
+path can follow the flag, but it must be outside the repository). This file
+is the one exception to "no credentials written": it holds A's password and
+old session cookie so that phase 2 can sign in again. Only its path is
+printed. `--after-restart` checks that A's old session cookie now gets `401`
+(sessions end on every restart), signs in again, checks that the program is
+still there with the same revision and source, deletes it and removes the
+state file.
+
+For a local trial run of the script itself, start the app the way the
+deployment does but on a free port over plain HTTP, and add `--allow-http`,
+which relaxes the HTTPS, `Secure` and `__Host-` checks for that test only:
+
+```bash
+STUDIO_PORT=8765 STUDIO_DB_PATH=/tmp/chk/studio.sqlite3 STUDIO_SECURE_COOKIES=0 \
+  STUDIO_ALLOWED_ORIGINS=http://127.0.0.1:8765 .venv/bin/python server.py
+python3 deploy/public_check.py http://127.0.0.1:8765 --allow-http --cleanup
+```
+
+The results of the checks against the public URL are recorded in
+[`TESTING.md`](TESTING.md).
 
 ## Architecture
 
@@ -55,7 +375,7 @@ The architecture diagram and a walkthrough of each component are in
 
 ```
 MySolution/
-  server.py               entry point: python server.py -> http://127.0.0.1:8000/
+  server.py               entry point: python server.py -> http://127.0.0.1:8000/ (waitress)
   requirements.txt        pinned Python dependencies
   studio_auth/
     passwords.py          password policy, NFC, Argon2id hasher (fail closed)
@@ -79,6 +399,10 @@ MySolution/
   studio/static/          studio pages and JavaScript (no build step)
   Assig07/                Assign07 JSON-RPC service (lambda_rpc/) and its tests
   tests/                  pytest suite and the browser end-to-end script
+  deploy/
+    run-public.sh         public deployment: app + Cloudflare tunnel + backup loop
+    cloudflared-tunnel.example.yml  template for ~/.cloudflared/lambda-studio.yml
+    public_check.py       outside checks against the public URL (stdlib only)
   API.md, openapi.yaml    contract
 ```
 
@@ -87,15 +411,18 @@ MySolution/
 | Component | Version |
 | --- | --- |
 | Python | 3.12 or later. Developed on 3.14.10; the server also starts and answers on 3.12.16 (see below). |
-| Flask / Werkzeug | 3.1.3 / 3.1.9 |
+| Flask / Werkzeug | 3.1.3 / 3.1.9 (Werkzeug as Flask's library; its development server is not used) |
+| waitress | 3.0.2, the WSGI server that `server.py` runs the app with |
 | argon2-cffi | 25.1.0 |
 | pytest | 9.2.0 |
 | SQLite | the one bundled with Python (WAL mode and `STRICT` tables are used) |
 | LAMBDA3 | `assigns/07/LAMBDA3` must exist next to this assignment (see `LAMBDA3_DIR`) |
 | Node.js | 18 or later, only for the browser end-to-end test (developed with 22.23.5) |
 | Browser | any current browser with ES modules |
+| cloudflared | only for the [public deployment](#public-deployment) (`sudo pacman -S cloudflared`) |
 
-All Python dependencies are pinned in [`requirements.txt`](requirements.txt).
+All Python dependencies, waitress included, are pinned in
+[`requirements.txt`](requirements.txt).
 
 The `/rpc` service imports `lambda3.py` from `../../07/LAMBDA3`, relative to
 this `MySolution/` folder. That is the one dependency outside `MySolution/`.
@@ -141,6 +468,10 @@ export CHROMIUM_PATH=/path/to/chrome
 
 Then open **<http://127.0.0.1:8000/>**. Stop the server with Ctrl+C.
 
+`server.py` serves the app with **waitress**, a production WSGI server (8
+worker threads, no debugger, no reloader), both locally and in the public
+deployment. Ctrl+C or `SIGTERM` stops it cleanly.
+
 On first start the server creates `data/` (mode `0700`) and
 `data/studio.sqlite3` (mode `0600`) and applies the schema. Running
 `python -m studio_db.admin init` first is optional; it does the same thing.
@@ -151,6 +482,7 @@ reminds you that sessions are in memory:
 ```
 INFO lambda_studio: LAMBDA-studio listening on http://127.0.0.1:8000/ (allowed origins: http://127.0.0.1:8000, http://localhost:8000; secure cookies: False)
 INFO lambda_studio: sessions are kept in memory: restarting this process signs everyone out
+INFO waitress: Serving on http://127.0.0.1:8000
 ```
 
 Quick check from another terminal:
@@ -259,8 +591,8 @@ writing this README:
 | m=19456 KiB, t=2, p=1 (default) | about 12 ms per hash | 12.9 ms per hash, 12.6 ms per verify |
 | m=65536 KiB, t=3, p=1 | about 97 ms per hash | 102.8 ms per hash, 104.1 ms per verify |
 
-The default is cheap enough that a sign-in feels instant and the threaded
-dev server is not slowed down by a few logins at once. The parameters can be
+The default is cheap enough that a sign-in feels instant and waitress's
+worker threads are not tied up by a few logins at once. The parameters can be
 raised with the `STUDIO_ARGON2_*` variables; values below the spec minimum
 are refused at startup.
 
@@ -332,7 +664,10 @@ configuration error: refusing to start: STUDIO_HOST is not a loopback address an
 
 The server cannot see a TLS tunnel or proxy in front of a loopback bind, so
 in that case the operator must set `STUDIO_SECURE_COOKIES=1` and add the
-public origin to `STUDIO_ALLOWED_ORIGINS` by hand.
+public origin to `STUDIO_ALLOWED_ORIGINS` by hand. The public deployment does
+exactly this: `deploy/run-public.sh` binds to `127.0.0.1`, sets
+`STUDIO_SECURE_COOKIES=1` and allows only `https://lambda.andresl.dev` (see
+[Public deployment](#public-deployment)).
 
 ## CSRF and Origin
 
@@ -360,9 +695,15 @@ the account key (20 on the client key for sign-in and password change; for
 registration every attempt counts, with limits 5 and 10), the key is blocked
 for 30 s, doubling to at most 15 minutes. Blocks always end on their own.
 A blocked request gets `429 rate_limited` with `Retry-After`, even with the
-right password. Throttle state is in memory and is reset by a restart. The
-client address is the direct peer address (`remote_addr`); proxy headers are
-not trusted. Details and the trade-off: [`API.md` §9](API.md).
+right password. Throttle state is in memory and is reset by a restart.
+
+The client address is the direct peer address (`remote_addr`) by default; no
+proxy header, `X-Forwarded-For` included, is trusted. If
+`STUDIO_CLIENT_IP_HEADER` names a header (the public deployment sets
+`CF-Connecting-IP`), the client address comes from that header instead, but
+only when the TCP peer is a loopback address and the value is a single valid
+IP address. Otherwise the peer address is used. Details and the trade-off:
+[`API.md` §9](API.md).
 
 ## Configuration
 
@@ -382,6 +723,7 @@ the server at startup with `configuration error: ...` and exit code 2.
 | `STUDIO_ARGON2_TIME_COST` | `2` | Argon2id iterations; **minimum 2** |
 | `STUDIO_ARGON2_MEMORY_KIB` | `19456` (19 MiB) | Argon2id memory in KiB; **minimum 19456** |
 | `STUDIO_ARGON2_PARALLELISM` | `1` | Argon2id lanes; at least 1 |
+| `STUDIO_CLIENT_IP_HEADER` | empty (off) | Header holding the visitor's address for throttling, e.g. `CF-Connecting-IP` behind a Cloudflare tunnel. Used only when the TCP peer is a loopback address and the value is a single valid IP address; otherwise the peer address is used. Letters, digits and dashes only. Set it only when a local proxy you run (cloudflared) sets that header. |
 | `LAMBDA3_DIR` | `../../07/LAMBDA3` relative to `MySolution/` | Directory `lambda3.py` is imported from (read by `Assig07/lambda_rpc/config.py`) |
 
 Example of a refused setting:
@@ -560,9 +902,10 @@ server logs storage errors).
 5. Changes made after that backup are lost. Tell users to sign in again and
    to check their latest work.
 
-Backups are only as recent as the last `backup` run. There is no scheduled
-backup; run it before risky changes, and keep copies somewhere other than
-the live disk.
+Backups are only as recent as the last `backup` run. In local use there is
+no scheduled backup; run it before risky changes, and keep copies somewhere
+other than the live disk. The public deployment backs up at every start and
+every 6 hours while it runs ([Backups](#backups)).
 
 ## Data retention and account deletion
 
@@ -633,7 +976,7 @@ names, are in [`TESTING.md`](TESTING.md).
 
 ## Endpoints
 
-All `/api/v1` responses carry `Cache-Control: no-store`. "Origin + CSRF"
+All `/api/v1` responses carry `Cache-Control: no-store, no-transform`. "Origin + CSRF"
 means an allowed `Origin` header and a valid `X-CSRF-Token`.
 
 | Method and route | Access |
@@ -666,22 +1009,31 @@ specified in [`Assig07/RPC.md`](Assig07/RPC.md).
   password are the only credential. A forgotten password cannot be
   recovered; an operator would have to work on the database directly. This
   classroom account system does not prove who anyone is.
-- **No production operations:** no monitoring or alerting, no TLS
-  termination (HTTPS has to come from something in front), no log retention,
-  no scheduled, rotated or off-site backups.
-- **Single process.** Sessions, CSRF contexts, throttle counters and list
-  cursors are in one process's memory. They are lost on restart (everyone
-  signs in again) and cannot be shared by a second process.
-- **Throttling** is per client address. Behind a proxy or tunnel every client
-  has the proxy's address, so all clients would share one client key.
-  Guessing one account's password from many addresses is limited only per
-  address; the 15-character minimum and the blocklist are the defense there.
-  Library routes and `/rpc` are not rate limited.
-- **Development server.** The app runs on Werkzeug's built-in server, which
-  prints its own "do not use in production" warning. It is meant for local
-  use and is not suitable for a public deployment as is.
-- **The public-deployment bonus was not done.** Everything here was run and
-  tested on loopback only.
+- **No production operations:** no monitoring or alerting, no log rotation
+  or retention policy. The app itself speaks plain HTTP on loopback; HTTPS
+  comes from Cloudflare in front of it.
+- **Availability depends on one PC.** The public site is up only while the
+  student's PC is on and awake and `deploy/run-public.sh` is running. There
+  is no systemd or cron under this WSL setup, so nothing restarts it after a
+  crash or a reboot.
+- **Sessions end on every restart.** Sessions, CSRF contexts, throttle
+  counters and list cursors are in one process's memory. Every restart of
+  the app signs everyone out (saved data is not affected), and a second
+  process could not share them.
+- **Backups are on the same PC** as the database unless someone copies them
+  elsewhere, and none are taken while the PC is off.
+- **Throttling** is per client address. Behind a proxy or tunnel, if
+  `STUDIO_CLIENT_IP_HEADER` is not configured, every client has the proxy's
+  address and all clients share one client key; the public deployment sets
+  it to `CF-Connecting-IP`. Guessing one account's password from many
+  addresses is limited only per address; the 15-character minimum and the
+  blocklist are the defense there. Library routes and `/rpc` are not rate
+  limited.
+- **`/rpc` is public.** Anyone who reaches the site can have the PC evaluate
+  LAMBDA programs without an account, within the limits in
+  [`Assig07/RPC.md`](Assig07/RPC.md).
+- **Open registration.** Anyone with the URL can create accounts; see
+  [Who can register](#who-can-register).
 - No account deletion endpoint and no version history of records.
 
 ## Do not submit
@@ -693,3 +1045,11 @@ These are local only and are in `.gitignore`:
 - `data/` (the live database, which holds password verifiers)
 - `backups/` and any `*.pre-restore-*` safety copies
 - caches such as `__pycache__/`
+
+These are outside the repository and must never be copied into it:
+
+- the contents of `~/.cloudflared/`: `cert.pem`, the tunnel credentials
+  `<UUID>.json` and the real tunnel config `lambda-studio.yml`
+- the deployment data directory `~/lambda-studio/`: the public database,
+  its backups and safety copies, the logs, and the `check-state.json` file
+  of `public_check.py`, which holds a test account's password
