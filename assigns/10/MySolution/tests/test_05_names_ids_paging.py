@@ -1,4 +1,19 @@
-"""Task 4 item 5: duplicate names, unknown record IDs, page/cursor boundaries."""
+"""Duplicate names, unknown record IDs, page/cursor boundaries, list snapshots.
+
+Spec coverage (Assign10.md, "Automated tests must ... cover"): item 8,
+"Assign09 validation, duplicate names, revisions, stale conflicts,
+pagination, atomicity, and case snapshots remain correct per account".
+Every request runs as a signed-in account (the `api` fixture is alice)
+through the real session, Origin, and CSRF checks and a real SQLite database.
+
+Duplicate-name tests also check that the uniqueness scope is the account:
+another user (bob, on the same app and database) may use the same name.
+Cross-account isolation of records, lists, and cursors is covered in the
+ownership tests, not here.
+
+The cursor-expiry tests use TEST-ONLY HELPER: FakeMonotonic as the snapshot
+clock (marked on each test).
+"""
 
 import pytest
 
@@ -7,9 +22,13 @@ from conftest import FakeMonotonic, VALUE_42, assert_error
 # ------------------------------------------------------------ duplicate names
 
 
-def test_duplicate_program_name_returns_409(api):
+def test_duplicate_program_name_returns_409(test_app, api):
     api.create_program(name="fact")
     assert_error(api.post("/programs", {"name": "fact", "source": "1"}), 409, "duplicate_name")
+    # uniqueness is per account: another user may use the same name
+    bob = test_app.user("bob")
+    assert bob.create_program(name="fact")["name"] == "fact"
+    assert_error(bob.post("/programs", {"name": "fact", "source": "1"}), 409, "duplicate_name")
 
 
 def test_duplicate_program_name_detected_after_trimming(api):
@@ -23,9 +42,13 @@ def test_names_are_case_sensitive(api):
     assert api.post("/programs", {"name": "Fact", "source": "1"}).status_code == 201
 
 
-def test_duplicate_collection_name_returns_409(api):
+def test_duplicate_collection_name_returns_409(test_app, api):
     api.create_collection(name="suite")
     assert_error(api.post("/collections", {"name": " suite "}), 409, "duplicate_name")
+    # uniqueness is per account: another user may use the same name
+    bob = test_app.user("bob")
+    assert bob.create_collection(name="suite")["name"] == "suite"
+    assert_error(bob.post("/collections", {"name": "suite"}), 409, "duplicate_name")
 
 
 def test_program_and_collection_may_share_a_name(api):
@@ -45,11 +68,15 @@ def test_same_case_name_allowed_in_different_collections(api):
     api.add_case(api.create_collection(name="b")["id"], 1, name="answer")  # asserts 201
 
 
-def test_rename_program_onto_another_name_returns_409(api):
+def test_rename_program_onto_another_name_returns_409(test_app, api):
     api.create_program(name="one")
     two = api.create_program(name="two")
     assert_error(api.put(f"/programs/{two['id']}", {"name": "one", "source": "1"},
                          if_match='"1"'), 409, "duplicate_name")
+    # a name held only by another account does not block a rename
+    test_app.user("bob").create_program(name="three")
+    r = api.put(f"/programs/{two['id']}", {"name": "three", "source": "1"}, if_match='"1"')
+    assert r.status_code == 200 and r.get_json()["program"]["name"] == "three"
 
 
 def test_rename_collection_onto_another_name_returns_409(api):
@@ -229,7 +256,7 @@ def test_programs_cursor_on_collections_list_returns_400_wrong_list(api):
                  field="cursor", problem="wrong_list")
 
 
-def test_cursor_expires_after_10_idle_minutes(make_api):
+def test_cursor_expires_after_10_idle_minutes(make_api):  # uses TEST-ONLY HELPER: FakeMonotonic
     clock = FakeMonotonic()
     api = make_api(snapshot_clock=clock)
     _make_programs(api, 3)
@@ -239,7 +266,7 @@ def test_cursor_expires_after_10_idle_minutes(make_api):
                  field="cursor", problem="expired")
 
 
-def test_using_a_cursor_resets_its_idle_timer(make_api):
+def test_using_a_cursor_resets_its_idle_timer(make_api):  # uses TEST-ONLY HELPER: FakeMonotonic
     clock = FakeMonotonic()
     api = make_api(snapshot_clock=clock)
     _make_programs(api, 3)
@@ -261,11 +288,17 @@ def test_least_recently_used_snapshot_is_evicted_at_capacity(make_api):
     assert api.get("/programs", {"cursor": cursors[2]}).status_code == 200
 
 
-def test_cursor_is_not_valid_in_another_service_process(make_api):
-    api_a = make_api()
-    api_b = make_api()  # stands in for a restarted process: fresh memory
-    _make_programs(api_a, 2)
-    _make_programs(api_b, 2)
-    _, cursor = _page(api_a, limit=1)
-    assert_error(api_b.get("/programs", {"cursor": cursor}), 400, "invalid_request",
-                 problem="expired")
+def test_cursor_expires_on_restart_but_the_listed_records_survive(make_app):
+    # Snapshots live in process memory, records in SQLite (API.md §13.3, §20).
+    first = make_app()
+    api = first.user("alice")
+    created = _make_programs(api, 2)
+    _, cursor = _page(api, limit=1)
+    first.close()
+
+    restarted = make_app(db_path=first.db_path)  # new process, same database
+    api = restarted.client()
+    assert api.login("alice").status_code == 200  # sessions do not survive; sign in again
+    assert_error(api.get("/programs", {"limit": 1, "cursor": cursor}), 400, "invalid_request",
+                 field="cursor", problem="expired")
+    assert api.get("/programs").get_json() == {"items": created, "next_cursor": None}

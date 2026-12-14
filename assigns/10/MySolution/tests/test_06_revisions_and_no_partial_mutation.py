@@ -1,5 +1,14 @@
-"""Task 4 item 6: revision increments, stale update/delete conflicts, and no
-partial mutation after failed operations.
+"""Revision increments, stale update/delete conflicts, no partial mutation
+after failed operations, and per-account capacity limits.
+
+Spec coverage (Assign10.md, "Automated tests must ... cover"): item 8,
+"Assign09 validation, duplicate names, revisions, stale conflicts,
+pagination, atomicity, and case snapshots remain correct per account".
+Every request runs as a signed-in account (the `api` fixture is alice)
+through the real session, Origin, and CSRF checks and a real SQLite database.
+
+uses TEST-ONLY HELPER: TickClock (installed by conftest.TestApp), so
+"updated_at increased" assertions cannot flake within one millisecond.
 
 Every "unchanged" test GETs the record before and after the failing request
 and compares status, ETag, and the whole JSON body (so revision and
@@ -306,6 +315,36 @@ def test_total_cases_capacity_leaves_collection_unchanged(make_api):
                                 if_match='"2"'), 409, "capacity_limit")
     assert err["details"] == {"resource": "cases_total", "max": 3}
     assert api.snapshot(path) == before
+
+
+def test_capacity_is_counted_per_account(make_app):
+    # API.md §14, §17: one account's records never count toward another's limits.
+    test_app = make_app(limits=LIMITS)
+    alice, bob = test_app.user("alice"), test_app.user("bob")
+    alice.create_program(name="a")
+    alice.create_program(name="b")
+    first = alice.create_collection(name="a")
+    other = alice.create_collection(name="b")
+    alice.add_case(first["id"], 1, name="1")
+    alice.add_case(first["id"], 2, name="2")
+    alice.add_case(other["id"], 1, name="3")  # alice now holds 3 cases: cases_total is full
+    assert_error(alice.post("/programs", {"name": "c", "source": "1"}), 409, "capacity_limit")
+    assert_error(alice.post("/collections", {"name": "c"}), 409, "capacity_limit")
+    err = assert_error(alice.post(f"/collections/{other['id']}/cases",
+                                  {"name": "4", "source": "1", "expected": VALUE_42},
+                                  if_match='"2"'), 409, "capacity_limit")
+    assert err["details"] == {"resource": "cases_total", "max": 3}
+
+    # bob gets the full allowance, including the names alice used
+    for name in ("a", "b"):
+        bob.create_program(name=name)
+    c = bob.create_collection(name="a")
+    c = bob.add_case(c["id"], 1, name="1")
+    c = bob.add_case(c["id"], 2, name="2")
+    d = bob.add_case(bob.create_collection(name="b")["id"], 1, name="3")
+    assert len(c["cases"]) + len(d["cases"]) == 3
+    # and once bob is full, his own limit applies to him
+    assert_error(bob.post("/programs", {"name": "c", "source": "1"}), 409, "capacity_limit")
 
 
 def test_duplicate_name_is_reported_before_capacity(make_api):

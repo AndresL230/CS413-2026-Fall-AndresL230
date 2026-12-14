@@ -1,5 +1,14 @@
-"""Task 4 item 8: deleting a collection removes its cases; deleting a program
-leaves test case snapshots unchanged."""
+"""Deleting a collection removes its cases; deleting a program leaves test
+case snapshots unchanged.
+
+Spec coverage (Assign10.md, "Automated tests must ... cover"): item 8,
+"Assign09 validation, duplicate names, revisions, stale conflicts,
+pagination, atomicity, and case snapshots remain correct per account".
+Every request runs as a signed-in account (the `api` fixture is alice)
+through the real session, Origin, and CSRF checks and a real SQLite database.
+"Case snapshots" here means a case stores its own copy of the source: later
+changes to, or deletion of, the program it was copied from never touch it.
+"""
 
 from conftest import TYPE_ERROR, VALUE_42, assert_error
 

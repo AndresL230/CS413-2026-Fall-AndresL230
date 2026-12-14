@@ -1,6 +1,11 @@
-"""Task 4 item 4: missing, wrongly typed, blank, oversized, and unknown fields.
+"""Missing, wrongly typed, blank, oversized, and unknown fields; query-parameter
+and If-Match validation.
 
-Also query-parameter and If-Match validation.
+Spec coverage (Assign10.md, "Automated tests must ... cover"): item 8,
+"Assign09 validation, duplicate names, revisions, stale conflicts,
+pagination, atomicity, and case snapshots remain correct per account".
+Every request runs as a signed-in account (the `api` fixture is alice)
+through the real session, Origin, and CSRF checks and a real SQLite database.
 """
 
 import pytest
@@ -155,13 +160,15 @@ def test_lengths_count_code_points_not_bytes(api):
 
 # ------------------------------------------------------------ unknown fields
 
-@pytest.mark.parametrize("field", ["id", "revision", "created_at", "updated_at", "extra"])
+# owner_id / user_id: the owner always comes from the session (API.md §14)
+@pytest.mark.parametrize("field", ["id", "revision", "created_at", "updated_at", "extra",
+                                   "owner_id", "user_id"])
 def test_program_unknown_or_server_managed_field_returns_400(api, field):
     assert_error(api.post("/programs", {**GOOD_PROGRAM, field: "x"}), 400, "invalid_request",
                  field=field, problem="unknown_field")
 
 
-@pytest.mark.parametrize("field", ["cases", "id", "revision", "source"])
+@pytest.mark.parametrize("field", ["cases", "id", "revision", "source", "owner_id"])
 def test_collection_unknown_field_returns_400(api, field):
     assert_error(api.post("/collections", {**GOOD_COLLECTION, field: []}), 400,
                  "invalid_request", field=field, problem="unknown_field")

@@ -1,4 +1,14 @@
-"""Task 4 item 3: add, update, delete, and ordered retrieval of test cases."""
+"""Add, update, delete, and ordered retrieval of test cases.
+
+Spec coverage (Assign10.md, "Automated tests must ... cover"): item 8,
+"Assign09 validation, duplicate names, revisions, stale conflicts,
+pagination, atomicity, and case snapshots remain correct per account".
+Every request runs as a signed-in account (the `api` fixture is alice)
+through the real session, Origin, and CSRF checks and a real SQLite database.
+
+uses TEST-ONLY HELPER: TickClock (installed by conftest.TestApp), so
+"updated_at increased" assertions cannot flake within one millisecond.
+"""
 
 from conftest import SYNTAX_ERROR, TYPE_ERROR, VALUE_42, assert_error, etag
 

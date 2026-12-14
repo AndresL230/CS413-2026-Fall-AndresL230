@@ -1,16 +1,21 @@
-"""Task 4 item 7: atomic behavior under concurrent update attempts.
+"""Atomic behavior under concurrent update attempts on SQLite.
 
-Each round starts two threads, each with its own test client, that wait on a
-barrier and then send a mutation with the same If-Match. Exactly one must
-succeed (200/201), the other must get 409 revision_conflict, and the revision
-must go up by exactly one.
+Spec coverage (Assign10.md, "Automated tests must ... cover"): item 8,
+"atomicity ... remain correct per account" (API.md §18).
+
+Each round starts two threads. Each thread uses its own test client (its own
+browser), signed in as the same account (alice) with its own session and
+CSRF token, and its own per-thread SQLite connection. Both wait on a barrier
+and then send a mutation with the same If-Match. Exactly one must succeed
+(200/201), the other must get 409 revision_conflict, and the revision must go
+up by exactly one. The serialization comes from `BEGIN IMMEDIATE` (API.md
+§18), not from a Python lock.
 
 The critical section is short, so with Python's default 5 ms thread switch
-interval two threads almost never interleave inside it, and a service
-without its lock would still pass. The autouse fixture below makes the
-interpreter switch threads about every microsecond during these tests.
-This was checked: with the store lock removed, these tests fail on every
-run.
+interval two threads almost never interleave inside it. The autouse fixture
+below makes the interpreter switch threads about every microsecond during
+these tests. This was checked: with write transactions opened as plain
+deferred `BEGIN` instead of `BEGIN IMMEDIATE`, these tests fail on every run.
 """
 
 import sys
@@ -18,7 +23,7 @@ import threading
 
 import pytest
 
-from conftest import VALUE_42, Api, etag
+from conftest import VALUE_42, etag
 
 ROUNDS = 200
 
@@ -31,14 +36,25 @@ def frequent_thread_switches():
     sys.setswitchinterval(old)
 
 
-def _race(app, send):
+@pytest.fixture
+def browsers(test_app, api):
+    """Two more browsers signed in as alice (the `api` fixture's account)."""
+    pair = []
+    for _ in range(2):
+        b = test_app.client()
+        assert b.login("alice").status_code == 200
+        pair.append(b)
+    return pair
+
+
+def _race(browsers, send):
     """Run send(api, index) in two threads released together; return both responses."""
     barrier = threading.Barrier(2)
     results = [None, None]
     errors = []
 
     def worker(i):
-        api = Api(app.test_client())
+        api = browsers[i]
         try:
             barrier.wait(timeout=5)
             results[i] = send(api, i)
@@ -55,7 +71,7 @@ def _race(app, send):
     return results
 
 
-def test_concurrent_program_puts_with_same_revision_exactly_one_succeeds(app, api):
+def test_concurrent_program_puts_with_same_revision_exactly_one_succeeds(browsers, api):
     p = api.create_program(name="race", source="0")
     path = f"/programs/{p['id']}"
     for round_no in range(ROUNDS):
@@ -65,7 +81,7 @@ def test_concurrent_program_puts_with_same_revision_exactly_one_succeeds(app, ap
             return client_api.put(path, {"name": "race", "source": f"round {rev} writer {i}"},
                                   if_match=etag(rev))
 
-        responses = _race(app, send)
+        responses = _race(browsers, send)
         statuses = sorted(r.status_code for r in responses)
         assert statuses == [200, 409], (round_no, statuses)
         winner = next(r for r in responses if r.status_code == 200)
@@ -79,7 +95,7 @@ def test_concurrent_program_puts_with_same_revision_exactly_one_succeeds(app, ap
         assert stored.get_json()["program"] == winner.get_json()["program"]
 
 
-def test_concurrent_case_adds_with_same_revision_exactly_one_succeeds(app, api):
+def test_concurrent_case_adds_with_same_revision_exactly_one_succeeds(browsers, api):
     c = api.create_collection(name="race")
     path = f"/collections/{c['id']}"
     for round_no in range(ROUNDS // 4):  # stays under the 100-cases-per-collection cap
@@ -91,7 +107,7 @@ def test_concurrent_case_adds_with_same_revision_exactly_one_succeeds(app, api):
                                     "expected": VALUE_42},
                                    if_match=etag(rev))
 
-        responses = _race(app, send)
+        responses = _race(browsers, send)
         assert sorted(r.status_code for r in responses) == [201, 409], round_no
         stored = api.get(path).get_json()["collection"]
         assert stored["revision"] == rev + 1
@@ -99,7 +115,7 @@ def test_concurrent_case_adds_with_same_revision_exactly_one_succeeds(app, api):
 
 
 @pytest.mark.parametrize("round_no", range(20))
-def test_concurrent_delete_and_put_with_same_revision_exactly_one_succeeds(app, api,
+def test_concurrent_delete_and_put_with_same_revision_exactly_one_succeeds(browsers, api,
                                                                            round_no):
     p = api.create_program(name=f"victim{round_no}")
     path = f"/programs/{p['id']}"
@@ -109,7 +125,7 @@ def test_concurrent_delete_and_put_with_same_revision_exactly_one_succeeds(app, 
             return client_api.delete(path, if_match='"1"')
         return client_api.put(path, {"name": "renamed", "source": "1"}, if_match='"1"')
 
-    deleted, updated = _race(app, send)
+    deleted, updated = _race(browsers, send)
     outcomes = {deleted.status_code, updated.status_code}
     # Delete first: the put finds no record (404). Put first: the delete is stale (409).
     assert outcomes in ({204, 404}, {200, 409}), outcomes
