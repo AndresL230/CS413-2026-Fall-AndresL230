@@ -1,296 +1,230 @@
-# AI Transcript: Assign09
+# AI Transcript: Assign10
 
-AI was used throughout this assignment. I worked in steps across two Claude
-Code sessions; the first was interrupted partway through the studio smoke test. I
-wrote each prompt with Claude chat and used it to review each answer before
-sending the next prompt. This file lists the tools, the prompts, the
-decisions I made, what the AI got wrong, and how the work was checked.
+AI was used for almost all of this assignment. Claude Code wrote the
+contract, the code, the tests and the documents. I directed the work phase by
+phase, made the design decisions listed below, and reviewed the results
+between phases. All of the work happened in one Claude Code session on
+2026-12-13, the due date.
+
+This file covers Assign10 only. The Assign09 transcript is in
+`assigns/09/MySolution/AI-TRANSCRIPT.md`.
 
 ## Tools
 
 | Tool | Used for |
 | --- | --- |
-| Claude Code (Opus 5.5) | Reading the spec, Assign07 and Assign08; writing `API.md`, `openapi.yaml`, the database service, the studio client and studio server, all tests, and the docs; running hand tests, the test suite, deliberately broken versions and the studio walkthrough; git |
-| Claude chat | Writing each prompt with me, and reviewing Claude Code's output before I moved on to the next step |
-| Playwright + headless Chromium (driven by Claude Code) | Walking through the five studio flows on the real page against the three running services (`tests/studio_walkthrough.py`, a manual script outside pytest) |
-| Claude in Chrome | My own final check: clicking through all five studio flows in a real browser |
+| Claude Code (model Claude Opus 5.5) | The "lead": read the spec, planned each phase, wrote briefs for subagents, integrated their work, wrote the shared code (config, routes, server), ran checks, made the commits |
+| Claude Code subagents (same model) | Parallel workers, each with its own files: investigation, the two contract documents, the auth layer, the SQLite store, the studio front end, the admin CLI, tests, and the documents |
+| Headless Chromium through `playwright-core` (driven by Claude Code) | The browser end-to-end run of the real app (`tests/e2e_browser.mjs`), and a front-end agent's checks against a fake server |
+| `uv` | Running the code on Python 3.12 and 3.13 besides the 3.14.10 development interpreter |
 
-No other AI tools were used. The Assign07 LAMBDA3 service was not modified.
+The commits were made by Claude Code with my git identity passed in for each
+commit.
 
-## Session 1
+## How the work was organized
 
-### Prompt 1: research and the contract, no code
+Claude Code ran as a lead agent and handed self-contained pieces to
+subagents running in parallel. Before each parallel step the lead wrote a
+shared brief that fixed the names and interfaces, so agents working at the
+same time would agree with each other. Every agent owned a separate set of
+files. The lead kept integration for itself and checked each agent's result
+before committing it. I started each phase and read the lead's report
+before the next one.
 
-**Prompt (summary):** Read all of Assign09.md. Before writing any code,
-look at my Assign07 LAMBDA3 service and the Assign03 studio. Report the
-framework they use, and what LAMBDA3 returns for a success, a syntax error
-and a type error, since expected outcomes must match those exactly. Then
-write `API.md` and `openapi.yaml` for Task 1, and get these right:
+## Phase 1: investigation (no code)
 
-- quoted-revision ETags; case mutations use and bump the collection's ETag;
-- `404` for a missing record even with a missing or stale `If-Match`,
-  `428` for a missing `If-Match` on a real record;
-- collection `PUT` only touches name and description;
-- case delete returns `200` with the collection;
-- unknown fields rejected everywhere, including inside `expected`;
-- trimmed names, unique per scope;
-- cursor pages come from a snapshot taken on the first page.
+**My request:** read the Assign10 spec, copy my Assign09 solution, and
+investigate with parallel subagents. No code yet.
 
-Pick real numbers for the limits, say what happens with a bad or expired
-cursor, and list everything decided that the spec didn't say.
+The lead read `Assign10.md` and copied `assigns/09/MySolution` to
+`assigns/10/MySolution`, without `.venv` and caches. It then ran five
+read-only agents at once:
 
-**What came back:**
+1. **Framework and hashing.** Flask 3.1.3 stays. Python 3.14.10 is the
+   development interpreter, and uv provides 3.12 and 3.13. `argon2-cffi`
+   25.1.0 installs. One Argon2id hash took about 12 ms at m=19456 KiB, t=2,
+   p=1, and about 97 ms at m=65536 KiB, t=3. The agent also found that
+   `InvalidHashError` is a `ValueError`, not an `Argon2Error`, so code that
+   only catches `Argon2Error` would not fail closed on a malformed verifier.
+2. **The Assign09 store**: how it was structured and what a SQLite backend
+   would have to replace.
+3. **Studio-to-API transport.** Assign09 ran three processes, and its proxy
+   dropped `Cookie`, `Set-Cookie`, `Origin` and `X-CSRF-Token`. Cookie
+   sessions and CSRF could not work through it.
+4. **Assign07 LAMBDA3** and where `RPC.md` lives.
+5. **The Assign09 tests** in the copied folder: 263 passed.
 
-- Assign07 and Assign08 both use Flask 3.1.3 / Werkzeug 3.1.9 / pytest
-  9.2.0, so Assign09 uses the same versions.
-- **Assign03 has no studio code.** It was a requirements assignment, and
-  its requirement to save in browser storage is forbidden here. So the
-  studio would be a new small client styled after Assign08.
-- LAMBDA3's outcomes, read from `lambda_rpc/service.py` and not only from
-  `RPC.md`: a success returns `result.value`. A syntax error is
-  `-32010`. A type error, including an unbound variable, is `-32011`.
-  Timeout (`-32012`), runtime error (`-32013`), internal error and network
-  failure match nothing. It also flagged two cases: code nested too
-  deeply returns `-32602`, so it can never match `syntax`, and runtime
-  errors such as `1 / 0` cannot be expected at all.
-- Limits: 1 MiB bodies, 100-character names, 32,768-character sources
-  (the same as LAMBDA3's limit, so anything stored can be run), 500
-  programs, 100 collections, 100 cases per collection, 2,000 cases in
-  total, pages of 1–100 (default 50), and snapshots kept for 10 idle
-  minutes, at most 64.
-- 14 decisions the spec left open, for example the order of checks
-  (route → method → … → 404 → 428 → 409 → body → duplicate → capacity),
-  extra error codes for 405/413/415/428, `PUT` as a full replacement,
-  case-sensitive names, and oldest-first lists.
-- **Flagged instead of guessed:** the browser cannot reach LAMBDA3,
-  because Assign07 sends no CORS headers. It suggested a small separate
-  studio server that forwards `/api/v1` and `/rpc`, and left the choice
-  to me.
+The lead combined the reports into one summary with a list of 21 points in
+the spec that were easy to get wrong.
 
-### Prompt 2: my two changes, then the service
+## Phase 2: the contract
 
-**Prompt (summary):** Two changes before building:
+**My decisions**, made before any document was written:
 
-1. Drop the ID-format check, so any unknown ID is `404`, not `400`. A
-   grader hitting `/programs/doesnotexist` will expect `404`.
-2. Use the proxy: a small separate studio server.
+- One Flask app in one process serving the studio, the API and `/rpc`.
+- Copy the Assign07 RPC service into `MySolution/Assig07` and import
+  `lambda3.py` from `assigns/07/LAMBDA3`.
+- SQLite with WAL, `synchronous=FULL`, foreign keys, and `BEGIN IMMEDIATE`.
+  Explicit `SELECT` checks keep the Assign09 error order; `UNIQUE`
+  constraints are only a backstop.
+- Sessions in memory, keyed by the SHA-256 of a 256-bit token. A restart
+  signs everyone out. 30 minutes idle, 12 hours absolute.
+- Configurable cookie name and `Secure`: `__Host-session` over HTTPS, a
+  plain name on loopback.
+- An exact allowed-origin list; a missing or wrong `Origin` is `403`.
+- Synchronizer CSRF token in `X-CSRF-Token`, with an anonymous context from
+  `GET /auth/csrf`, rotated at login and password change.
+- Check order: `401`, then `403`, then the Assign09 order.
+- Generic `202` for registration and generic `401` for login, with a dummy
+  Argon2 verification for unknown usernames.
+- Passwords of 15–256 code points after NFC, and a blocklist with context
+  words.
+- In-memory throttling per account and per IP, with bounded backoff (at
+  most 15 minutes) and `429` with `Retry-After`.
+- Uniqueness, capacity and list snapshots per account. A cursor from
+  another account is treated as expired. Another account's record is the
+  same `404` as an unknown one.
 
-Then build the service split as the spec asks: in-memory storage behind
-a small interface, validation, a service layer, thin Flask routes, and
-one lock around store operations. Run it on 8001 and hand-test create,
-get, stale `PUT`, missing `If-Match` and paging, and show me the results.
+The lead then wrote a contract brief so two agents could write `API.md` and
+`openapi.yaml` in parallel with the same names and numbers. After they
+finished, the lead compared the two files with a script: error codes,
+problem values, messages, status codes per route, security per route and
+cookie strings. It found and fixed three mismatches: the attributes used
+when clearing a cookie, the length rule for `current_password`, and the
+order of the cursor checks.
 
-**Who did what:**
+The lead also listed 33 further decisions it had made on its own while
+writing the brief. I reviewed the list and changed one, number 29: the
+account throttle key became the pair (account, client address), so nobody
+can lock someone else out of their account by failing from other addresses.
+The documents were updated to match. I then approved the contract.
 
-- Claude updated `API.md` and `openapi.yaml` for both changes. Then it
-  wrote the `studio_db/` package:
-  - `store.py`: the store interface plus `InMemoryStore` (dicts and one
-    lock).
-  - `validation.py`, `service.py`, `snapshots.py`, and `models.py`
-    (immutable records).
-  - `errors.py`, `routes.py` (thin Flask routes), and `server.py`.
-- **Hand-test results** (I read them before moving on):
-  - Trimmed name stored, `201` with `ETag: "1"` and `Location`.
-  - A stale `PUT` gave `409` with `current_revision`, and the record was
-    unchanged.
-  - Missing `If-Match` gave `428`; `/programs/doesnotexist` gave `404`.
-  - Paging with `limit=2` across a rename, a delete and a create kept the
-    first page's snapshot.
-  - Bad and cross-list cursors and `limit=500` gave the documented `400`s.
-- **A mistake it reported itself:** it had deleted the template's `.keeper`
-  file by accident and restored it with `git checkout`.
+## Phase 3: the build
 
-### Prompt 3: test suite for items 1–8
+**My request:** build with subagents in parallel, with the lead owning
+integration and one commit per piece.
 
-**Prompt (summary):** Stop the background server. Write the pytest suite
-with the Flask test client for items 1–8, using deterministic data
-created through the API and never touching the store directly. For
-concurrency, run two `PUT`s in threads with the same `If-Match`, overlap
-them with a barrier, loop many times, and assert exactly one `200`, one
-`409`, and a revision of +1. For "no partial mutation", GET the record
-after every failed request and check nothing changed, including
-`updated_at`. Name the tests clearly, since I have to map them in
-TESTING.md.
+The lead first wrote a build brief that fixed every interface between the
+pieces. Then:
 
-**Who did what:**
+| Agent | Built | Its own check |
+| --- | --- | --- |
+| A | `studio_auth/`: password policy and blocklist, sessions and CSRF contexts, throttle, Origin check, `AuthService` | 164/164 |
+| B | SQLite schema and migrations, `SQLiteStore` and `SQLiteAccountRepository`, the owner-scoped service, per-account snapshots | 95/95, plus 3 |
+| D | `studio_db/admin.py`: `init`, `check`, `backup`, `restore` | see below |
+| E | Studio front end: `AuthAdapter`, CSRF handling, `401` → sign-in dialog on the same page → retry, sign-in and registration pages, messages for `403`, `409` and `429` | checked against a fake server in headless Chromium |
+| Lead | `errors.py`; `config.py` (`Settings.from_env`, refusing a non-loopback host without secure cookies); `routes.py` (the single app, auth guards, cookies, and a WSGI dispatcher that mounts the unchanged Assig07 app at `/rpc` with the Origin rule); the log redaction filter; `server.py`; the LAMBDA3 path fix in Assig07; `.gitignore`; removing `studio_server.py` | 160 Assig07 tests pass from the new location |
 
-- Claude wrote 8 test files, one per spec item: 147 functions and 257
-  runs, all passing with no change to the service.
-- Only two clocks are injected, never the store: a 1 ms-per-call
-  timestamp clock, and a fake monotonic clock for cursor expiry. Capacity
-  tests use an app with small limits.
-- **A weak test, found and fixed:** Claude ran deliberately broken copies
-  of the service against the suite. With the lock removed completely, the
-  concurrency tests **still passed**. Python's default 5 ms thread-switch
-  interval almost never interrupts the short check-then-write window. The
-  tests now set `sys.setswitchinterval(1e-6)` through a fixture. With that,
-  the broken version fails on every run (3 of 3), and the real code passed
-  10 of 10 runs.
-- Six other broken versions were each caught, by between 1 and 8 tests
-  (table in TESTING.md). I read these results before moving on.
+Agent D found that `BEGIN EXCLUSIVE` does not detect a running server in WAL
+mode, because an idle server connection holds no write lock. It used a
+`locking_mode=EXCLUSIVE` probe instead, so `restore` refuses while the
+server has the database open.
 
-### Prompt 4: the studio
+### What the lead verified
 
-**Prompt (summary):** Keep the switch-interval fix. Build the studio in
-plain HTML/JS with no build step, borrowing the Assign08 look, plus the
-studio server. Put all REST/HTTP details in one storage adapter, with
-LAMBDA3 calls in their own adapter. Implement the five spec flows. Tie
-each run result to the case ID and the source actually sent. Show *why*
-a case failed for runtime errors, timeouts and network failures. Then
-start all three services and walk through each flow.
+- Re-ran each agent's own checks before committing that agent's piece.
+- Ran curl smoke tests against the live server: the `403`s for CSRF and
+  Origin, the generic login errors, the cross-account `404`, the stale
+  `409`, `/rpc`, `429` with `Retry-After`, sessions revoked by a password
+  change, and a restart that keeps the data but ends the sessions.
+- Checked the server log for passwords, verifiers, session IDs and CSRF
+  tokens; there were none.
+- Ran an end-to-end script in headless Chromium against the real server and
+  real LAMBDA3: 17/17 steps passed.
 
-**Who did what:**
+### Problems found and fixed during review
 
-- Claude wrote `storage.js` (the only module that knows routes, ETags and
-  cursors, with an injectable `fetch`) and `lambda3.js`. It also wrote
-  `testing.js`, a pure runner that freezes a snapshot of the cases and
-  never stops on one failure, plus `programs.js`, `collections.js`,
-  `main.js`, `dom.js`, `index.html`, `app.css` and `studio_server.py`.
-- It started the three services and a headless-browser walkthrough. **The
-  session was interrupted at that point**, before the walkthrough ran and
-  before anything was committed.
+- **The live database file was created with mode `0644`**, so other local
+  users could read the password verifiers. It is now `0600` inside a `0700`
+  directory.
+- Capacity messages said "the service" although the limits are per account.
+  They now say "your account".
+- A message in `openapi.yaml` did not match the code's wording.
+- The headings on the sign-in and registration pages were too close in size
+  (a design check flagged the flat type hierarchy).
+- Two bugs in the lead's own end-to-end script: it clicked the form instead
+  of the button, and a check for the value `3` also matched the "3" in
+  "LAMBDA3".
 
-## Session 2
+### Extras I chose to keep
 
-### Prompt 5: recover, commit, finish
+- A "Save my edits over revision N" button in the stale-revision conflict
+  panel.
+- The sign-in dialog after a `401` accepts only the same account, so one
+  user's unsaved edits cannot be saved into another user's library.
+- Startup refuses Argon2 settings below the spec minimum.
+- Capacity messages worded per account.
+- Case IDs that are unique across all collections.
 
-**Prompt (summary):** Asked where the last session stopped, and whether the
-transcript had been written. It had not. Then:
+## Phase 4: tests and documents
 
-1. Add a `.gitignore`, commit and push what exists.
-2. Redo the smoke test of all five flows and fix anything broken.
-3. Write `test_09` for the item 9 demo.
-4. Write README.md.
-5. Write TESTING.md with real pass counts.
-6. Write this file from the session log.
+**My request:** a test and documentation phase, then a final full run and a
+push.
 
-Commit and push after each step.
+Parallel agents, each with its own files:
 
-**Who did what:**
+- converting the Assign09 suite (`test_01`–`test_08`) to signed-in,
+  per-account requests on SQLite;
+- authentication tests;
+- ownership, persistence, crash and admin-CLI tests;
+- integration tests;
+- `README.md` and this file;
+- `EXPLANATION.md`.
 
-- Claude rebuilt the state from the files and from session 1's log
-  instead of guessing. It ran the existing suite (257 passed), then
-  committed and pushed.
-- **Walkthrough:** the first run had 3 failed checks. Claude looked into
-  each one before changing code:
-  - Two were timing mistakes in the walkthrough script itself, which read
-    stale text on the page. The script was fixed.
-  - One was a **real bug**: typing into a program while it was still
-    opening was silently overwritten by the server's response, and was
-    not marked unsaved. Save and reload had the same problem, and so did
-    the collection forms.
+The lead wrote the shared fixtures in `tests/conftest.py`, merges the
+results, and writes `TESTING.md` from the final run.
 
-  The fix (`lockWhile` in `dom.js`) makes the fields read-only and shown
-  as busy while a request that will refill them is in flight. The rerun
-  had 0 failed checks, and a separate probe confirmed the fix.
-- **`test_09`:** starts LAMBDA3 (Assign07, not a mock), the database
-  service and the studio server on free ports. It then runs
-  `tests/studio_demo.mjs`, which uses the studio's own `storage.js`,
-  `lambda3.js` and `testing.js` through the studio server. To check that
-  the test can fail, the expected value was changed to `"721"`: three
-  tests failed, with "expected value "721", got value "720"".
-- **Docs:** README.md and TESTING.md were written from commands that were
-  actually run. The curl examples are real responses, and the pass counts
-  are from real runs. Two README details written from memory (the store
-  interface and a button label) were checked against the code and
-  corrected.
+The agent that wrote `README.md` ran every command it documents. It started
+the server on a free port with a scratch database and checked health, the
+pages, `/rpc`, registration, sign-in, CSRF rejection and the blocklist with
+curl. It took a backup while the server was running, confirmed that
+`restore` refuses while the server runs, then stopped the server, restored,
+restarted, and confirmed that the old session got `401` and the data matched
+the backup. It killed the server with `kill -9` after a write and confirmed
+that `check` passed and the write was there. It tried each refused setting
+(a non-loopback host, low Argon2 values, a wildcard origin) and confirmed
+the server would not start. It also started the server on Python 3.12.16
+through uv, ran the Assign07 suite (160 passed) and the browser end-to-end
+script (17/17), and re-measured the Argon2 benchmark. Test results for the
+whole suite are in `TESTING.md`, not here.
 
-### Prompt 6: final pass from a fresh clone
+## Commits
 
-**Prompt (summary):** One last pass before the deadline. Clone fresh into
-`/tmp` and follow the README exactly, from setup through tests and starting
-all three services, and fix anything that doesn't match. Make sure the README
-says test_09 needs Node (and which version) and the Assign07 service, and
-that test_09 skips with a clear reason instead of failing when either is
-missing. Check the memory-only banner and the unsaved-edits marker in the
-studio.
+All on `main`:
 
-**Who did what:**
+| Commit | Content |
+| --- | --- |
+| `cec71c5` | Assign09 baseline and the Assign10 contract |
+| `0197425` | Assig07 LAMBDA3 path |
+| `8f834c6` | SQLite store |
+| `1973ed4` | Auth layer |
+| `d45ca0b` | App wiring: one Flask app, auth, SQLite library API, `/rpc` |
+| `9cb32fc` | Admin CLI |
+| `315eadf` | Studio front end |
+| `1f6218f` | Database file permissions |
+| `dfb7a1c` | End-to-end script and test fixtures |
 
-- **Fresh clone:** setup and tests worked as written (263 passed). All three
-  services started and answered through the studio. **One README mismatch:**
-  the LAMBDA3 start command reached the venv through a `../..` path, which
-  printed two `RuntimeWarning: Unexpected value in sys.prefix` lines. It
-  still ran, but looked broken. The README now starts LAMBDA3 from the
-  repository root, which was re-checked and gives no warnings.
-- **Node skip fix:** Claude tested the skip cases instead of assuming them.
-  - Missing Assign07 and missing `node` already skipped with a reason
-    (257 passed, 6 skipped).
-  - A Node older than 18, faked as v16, would have **failed**, because it
-    has no built-in `fetch`. test_09 now also skips on Node < 18 with
-    "Node.js 18 or later is needed (built-in fetch)".
-  - The README's Tests section now lists both requirements and the skip
-    behavior.
-- **Studio check:** in a headless browser, the memory-only notice was always
-  visible. "● Unsaved changes", the tab dot and the `●` page title appeared
-  after an edit and cleared on save. Stopping the database showed the red
-  banner explaining that saved data is gone.
+Phase 4 commits (tests and documents) are added as each piece lands;
+`git log -- assigns/10` has the complete list.
 
-### Prompt 7: walkthrough script and Python 3.12
+## What I decided and reviewed
 
-**Prompt (summary):** Commit the headless walkthrough script into `tests/`
-as a manual script outside pytest, and mention it in TESTING.md and the
-README. Run the suite once on Python 3.12 with uv, since that is the spec
-minimum, and record the result. Then give me the commands to start
-everything myself.
+- I approved the Phase 1 investigation summary.
+- I made all of the Phase 2 design decisions listed above and approved the
+  contract.
+- I changed the throttle key to (account, client address).
+- I asked for the parallel build with one commit per piece, reviewed the
+  build report, and chose to keep all the extras.
+- I asked for this test and documentation phase and a final full run and
+  push.
 
-**Who did what:**
+That is the full list. The verification described in the phases above was
+run by the AI, not by me. My own review of the final code is still to do
+(next section).
 
-- The session-2 script had hard-coded paths: the scratchpad, its venv and a
-  cached Chromium. Claude made it portable as `tests/studio_walkthrough.py`:
-  - paths relative to the script, with `LAMBDA3_DIR` and `CHROMIUM_PATH`
-    overrides;
-  - the Python that runs it is also used to restart services;
-  - screenshots go to a new temporary directory.
+## What I still have to do myself
 
-  The docstring explains that it needs Playwright, and that it stops and
-  restarts LAMBDA3 and the database. The committed version was run from
-  scratch against freshly started services: **0 failed checks**.
-- **Python 3.12:**
-  `uv run --python 3.12 --no-project --with-requirements requirements.txt python -m pytest -q`
-  gave **263 passed on 3.12.16**. test_09 starts its services with the same
-  interpreter, so LAMBDA3 and the studio server also ran on 3.12. The result
-  was added to TESTING.md and the README.
-- Claude then started the three services for me, from the project venv, so I
-  could check the studio myself.
-
-### My final check in Chrome
-
-As a last check, I had Claude in Chrome click through all five studio flows
-on the running studio at `http://127.0.0.1:8002/`. **All five passed**:
-
-1. creating, opening, editing and saving programs;
-2. the stale-save conflict: saving an older revision was refused, nothing was
-   overwritten, and the server copy could be reloaded;
-3. creating a collection and adding, editing, deleting and reloading cases;
-4. running the collection against LAMBDA3, where a case edited after the
-   run was shown with its result marked as outdated;
-5. the unsaved-edits marker and the memory-only notice.
-
-## How the work was reviewed
-
-- **Every prompt was reviewed first.** I wrote each prompt with Claude chat
-  and reviewed Claude Code's output with it before sending the next one.
-  No step started until I had read the previous result.
-- **My decisions:**
-  - I changed malformed IDs from `400` to `404`, so any ID not in the
-    store is "not found". A grader requesting `/programs/doesnotexist`
-    expects `404`.
-  - I picked the separate studio proxy server to solve the CORS problem.
-    The database service and LAMBDA3 stay untouched and never talk to
-    each other.
-  - I kept the switch-interval fix after Claude showed that the original
-    concurrency test could not catch a missing lock.
-- **I read the hand-test results** for the running service, and the
-  results of the deliberately broken versions, before moving on to the
-  next step.
-- **The tests use the real interfaces.** Items 1–8 only use the HTTP test
-  client. Item 9 uses the real LAMBDA3 service and the studio's own
-  JavaScript modules.
-
-Final results: pytest **263 passed** (257 API tests and 6 studio
-integration tests) on Python 3.14.10, 3.13.18 and 3.12.16. A fresh clone
-followed the README as written. The headless walkthrough
-(`tests/studio_walkthrough.py`) had 0 failed checks after the
-editor-overwrite fix. My own click-through in Chrome passed all five
-studio flows.
+- Review the final code and documents personally, so I can explain and
+  defend every part of them.
+- Prepare the slides.
+- Prepare and give the presentation and live walkthrough.

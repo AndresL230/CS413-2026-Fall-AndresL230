@@ -382,9 +382,9 @@ does not contain your username".
   unsupported stored verifier fails closed: sign-in returns the same `401
   invalid_credentials` as a wrong password, and the event is logged without
   the verifier.
-- After a successful sign-in, a verifier made with older Argon2 parameters
-  than the current configuration is re-hashed with the current parameters
-  and saved in the same request.
+- After a successful sign-in, a verifier whose stored Argon2 parameters
+  differ from the current configuration (argon2-cffi `check_needs_rehash`)
+  is re-hashed with the current parameters and saved in the same request.
 - Verifiers are never returned by any endpoint and never logged. Passwords,
   session IDs, and CSRF tokens are never logged either.
 
@@ -416,7 +416,10 @@ does not contain your username".
 | Session | `lambda_session` | `__Host-session` | Session ID, 256 bits, base64url (43 characters) | `HttpOnly`; `SameSite=Strict`; `Path=/`; no `Domain`; no `Max-Age` or `Expires` (a browser-session cookie; the server enforces expiry); `Secure` in HTTPS mode only |
 | Anonymous CSRF context | `lambda_csrf` | `__Host-csrf` | CSRF context ID, 256 bits, random | `HttpOnly`; `SameSite=Strict`; `Path=/`; no `Domain`; `Max-Age=900`; `Secure` in HTTPS mode only |
 
-Exact `Set-Cookie` forms (loopback HTTP mode):
+`Set-Cookie` forms (loopback HTTP mode). Werkzeug also writes an `Expires`
+attribute next to every `Max-Age` (for example
+`Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0` when clearing); it is
+omitted below and means the same thing:
 
 ```http
 Set-Cookie: lambda_session=<session-id>; HttpOnly; Path=/; SameSite=Strict
@@ -694,7 +697,7 @@ Success:
 
 with a `Set-Cookie` for the new session and a clearing `Set-Cookie` for the
 anonymous CSRF context cookie. Any session presented with the request is
-revoked (§6.4). If the stored verifier uses older Argon2 parameters, it is
+revoked (§6.4). If the stored verifier uses different Argon2 parameters, it is
 re-hashed and saved in the same request (§5.4).
 
 Statuses: `200`; `400 invalid_request` (problems `malformed`,
@@ -1306,8 +1309,10 @@ request thread uses its own SQLite connection, configured as in §19.
   be taken while the application runs, and they are stored outside the live
   database file. A backup contains accounts, password verifiers, and library
   records. It contains no sessions and no secrets, because none exist in the
-  database. A restore is validated (`PRAGMA integrity_check` and the schema
-  version) before it replaces the live data.
+  database. A restore is validated (`PRAGMA integrity_check`,
+  `PRAGMA foreign_key_check`, the schema version, and the exact table set)
+  before it replaces the live data. A restored file reports journal mode
+  `delete` until the application opens it and switches it back to WAL.
 - **Sensitive data.** Password verifiers and account records are sensitive.
   The database file and its backups need restricted access.
 - **Retention and deletion.** The API does not offer account deletion.

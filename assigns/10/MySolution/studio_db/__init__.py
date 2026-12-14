@@ -1,1 +1,1 @@
-"""In-memory database service for LAMBDA-studio programs and test collections."""
+"""LAMBDA-studio library service: per-account programs and test collections in SQLite."""
