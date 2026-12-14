@@ -291,6 +291,9 @@ the header opens the same video in a popup. The video URL is set in one
 place, `PRESENTATION_URL` in `studio/static/site-config.js`; while it is
 empty, both show "The presentation video is not posted yet."
 
+The slides used in the video are in
+[`LAMBDA-studio-Assign10-presentation.pdf`](LAMBDA-studio-Assign10-presentation.pdf).
+
 ### Outside checks
 
 `deploy/public_check.py` runs the outside checks against the public URL,
