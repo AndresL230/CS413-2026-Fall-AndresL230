@@ -396,7 +396,7 @@ does not contain your username".
   base64url characters.
 - The server stores only `SHA-256(session ID)` as the key of the session
   record. The record holds the account ID, `created_at`, `last_activity`,
-  the absolute expiry, a revoked flag, and the session's current CSRF token.
+  a revoked flag (the absolute limit is computed from `created_at`), and the session's current CSRF token.
 - Session records live in process memory only. They are never written to the
   database, so a backup can never contain or revive a session (§19, §20).
 - A session is **valid** if and only if it exists, is not revoked,

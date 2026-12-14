@@ -126,7 +126,9 @@ class RpcDispatcher:
         if environ.get("REQUEST_METHOD") == "POST":
             origin = environ.get("HTTP_ORIGIN")
             if origin is not None and origin not in self.allowed_origins:
-                resp = _json_response(OriginRejected().to_body(), 403)
+                resp = _json_response(OriginRejected().to_body(), 403, headers={
+                    "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+                    "Referrer-Policy": "same-origin", "Cache-Control": "no-store"})
                 return resp(environ, start_response)
         return self.rpc_app(environ, start_response)
 
@@ -264,6 +266,8 @@ def create_app(settings=None, *, db=None, service=None, auth=None, limits=None,
         resp.headers.setdefault("Referrer-Policy", "same-origin")
         if request.path.startswith(P + "/") or request.path == P:
             resp.headers["Cache-Control"] = "no-store"
+        if resp.status_code == 204:
+            resp.headers.pop("Content-Type", None)  # no body, no media type
         return resp
 
     # ----------------------------------------------------- pages
