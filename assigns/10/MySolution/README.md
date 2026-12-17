@@ -23,7 +23,8 @@ The same process is also served publicly at **<https://lambda.andresl.dev>**
 through a Cloudflare tunnel from a Daytona cloud sandbox, until 2026-12-21;
 the student's PC does not need to be on. See
 [Public deployment](#public-deployment) for how it is served, who can
-register, backups and the outside checks. The project video is at
+register, backups and the outside checks. The project video (about 33
+minutes) is on YouTube at <https://youtu.be/KnAExrjediw>, and also plays at
 <https://lambda.andresl.dev/presentation>.
 
 ## Documents
@@ -417,11 +418,12 @@ account:
 
 ### Presentation
 
-The project video: **<https://lambda.andresl.dev/presentation>**. That page
-is public; it needs no account. In the studio, the **Presentation** link in
-the header opens the same video in a popup. The video URL is set in one
-place, `PRESENTATION_URL` in `studio/static/site-config.js`; while it is
-empty, both show "The presentation video is not posted yet."
+The project video (about 33 minutes, unlisted on YouTube):
+**<https://youtu.be/KnAExrjediw>**. It also plays at
+<https://lambda.andresl.dev/presentation>, which is public and needs no
+account, and the **Presentation** link in the studio header opens it in a
+popup. The video URL is set in one place, `PRESENTATION_URL` in
+`studio/static/site-config.js`.
 
 The slides used in the video are in
 [`LAMBDA-studio-Assign10-presentation.pdf`](LAMBDA-studio-Assign10-presentation.pdf).

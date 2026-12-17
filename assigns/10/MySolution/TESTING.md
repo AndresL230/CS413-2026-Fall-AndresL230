@@ -342,7 +342,7 @@ web-fetch service on another network also loaded `/signin` (`200`, the
 sign-in form), `/api/v1/health` (`200`, `{"status": "ok", "version":
 "1.1"}`) and `/api/v1/programs` without a cookie (`401`).
 
-### Still to do by hand (student)
+### Phone check by hand (student)
 
 From a phone on **mobile data** (Wi-Fi off):
 
@@ -352,8 +352,17 @@ From a phone on **mobile data** (Wi-Fi off):
    the page: the program is still listed.
 3. Sign out.
 
-Record the date, the phone/browser, and pass/fail for each step here. Do
-not write down the account's password.
+Result, 2026-12-17, by the student on a phone over mobile data (Wi-Fi off);
+the phone model and browser were not noted:
+
+| Step | Result |
+| --- | --- |
+| 1. https://lambda.andresl.dev shows the sign-in page with a valid certificate | PASS |
+| 2. Register, sign in, create and save a program, reload: still listed | PASS |
+| 2a. Also ran the closure/fix program from EXPLANATION.md: `16 : sint` | PASS |
+| 3. Sign out | PASS |
+
+The account's password is not recorded here.
 
 ## What is not covered
 

@@ -301,10 +301,15 @@ I also updated the slide deck after the deployment went live, so it shows
 the current test count and the public deployment. It is
 `LAMBDA-studio-Assign10-presentation.pdf` in this folder.
 
+## What I did myself after the deployment
+
+- Did the phone check over mobile data on 2026-12-17 (register, sign in,
+  save, run, reload, sign out); it is recorded in `TESTING.md`.
+- Recorded the presentation and walkthrough video (about 33 minutes):
+  <https://youtu.be/KnAExrjediw>. Claude helped draft the slides and a
+  timestamped talking-points script; I presented it myself.
+
 ## What I still have to do myself
 
-- Give the presentation and live walkthrough.
-- Do the phone check over mobile data (register, sign in, save) and record
-  it in `TESTING.md`.
 - Delete the Daytona sandbox and the tunnel after 2026-12-21 (README,
   "Cost and shutting down after 2026-12-21").
